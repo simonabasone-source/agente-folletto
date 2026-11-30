@@ -5,6 +5,12 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.1',
+    righe: [
+      'Puoi dire il civico anche dopo il cognome: «Rossi civico 12 assente». Il cognome resta Rossi e il 12 va nel civico.',
+    ],
+  },
+  {
     versione: '1.9.0',
     righe: [
       'Sopra la lista ci sono i tasti dei giorni: Oggi, Ieri e gli ultimi giorni di lavoro. Tocca un giorno per rivedere i suoi citofoni, via per via.',

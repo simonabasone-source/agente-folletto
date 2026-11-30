@@ -9,7 +9,7 @@ import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica } from './aggiorna.js';
 
-const VERSIONE_APP = '1.9.0 (Step 1)';
+const VERSIONE_APP = '1.9.1 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {

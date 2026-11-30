@@ -262,6 +262,13 @@ async def main():
         await pg.click('#nav button[data-vista=giro]'); await pg.wait_for_timeout(150)
         await detta(pg, 'Civico 33 Bisotti assente')
         verifica('stesso cognome a un altro civico: contatto nuovo', await conta('Bisotti') == 2 and await esito('Bisotti', '31') == 'appuntamento')
+        # Dani 30/11: cognome prima del civico → "civico" non entra nel cognome, il numero va nel civico
+        await detta(pg, 'Fornari civico 35 assente')
+        verifica('"Fornari civico 35 assente": cognome Fornari, civico 35', await conta('Fornari') == 1 and await esito('Fornari', '35') == 'assente')
+        riga_f = await pg.locator('#lista-oggi button[data-id]:has-text("Fornari")').first.text_content()
+        verifica('in lista: nome "Fornari", il 35 nell\'indirizzo, mai "Civico" nel nome', 'Fornari Civico' not in riga_f and ' 35' in riga_f, riga_f)
+        await detta(pg, 'Civico 35 Fornari non interessato')
+        verifica('ridetto nell\'altro ordine: aggiorna lo stesso Fornari', await conta('Fornari') == 1 and await esito('Fornari', '35') == 'non_interessato')
         # Annulla dopo un aggiornamento: si torna a com'era
         await pg.fill('#testo', 'Civico 33 Bisotti non interessato'); await pg.click('#invia'); await pg.wait_for_timeout(250)
         await pg.click('#toast button'); await pg.wait_for_timeout(250)
