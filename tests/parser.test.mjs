@@ -315,3 +315,33 @@ test('"assent" non tocca parole più lunghe', () => {
   const c = uno('Rossi assentarsi non interessato', { via: 'Via Roma' });
   assert.equal(c.esito, 'non_interessato');
 });
+
+test('cognome seguito dal civico: "civico" non entra mai nel cognome (Dani 30/11)', () => {
+  const ctx = { comune: 'Carpaneto', via: 'Via Roma' };
+  for (const [testo, esito] of [
+    ['Rossi civico 12 assente', 'assente'],
+    ['Rossi civico dodici non interessato', 'non_interessato'],
+    ['Rossi, civico 12, assente', 'assente'],
+    ['Rossi al civico 12 assente', 'assente'],
+    ['Rossi assente civico 12', 'assente'],
+  ]) {
+    const c = uno(testo, ctx);
+    assert.equal(c.identificativo, 'Rossi', testo);
+    assert.equal(c.civico, '12', testo);
+    assert.equal(c.esito, esito, testo);
+    assert.equal(c.note, '', testo);
+    assert.ok(c.testoOriginale.startsWith('Rossi'), 'il testo dettato resta com era: ' + c.testoOriginale);
+  }
+  const d = uno('Boselli terret civico 4b appuntamento domani alle 17', ctx);
+  assert.equal(d.identificativo, 'Boselli Terret');
+  assert.equal(d.civico, '4B');
+  assert.equal(d.ora, '17:00');
+  // dentro un condominio: stesso civico → resta nel condominio
+  let r = analizza('Civico 30 condominio 12 campanelli', { now, ctx });
+  r = analizza('Rossi civico 30 assente', { now, ctx: r.ctx });
+  assert.equal(r.items[0].identificativo, 'Rossi');
+  assert.equal(r.items[0].condominio?.civico, '30');
+  // un numero di telefono dopo "numero" non diventa un civico
+  const t = uno('Verdi appuntamento domani alle 17 numero 333 123 4567', ctx);
+  assert.equal(t.identificativo, 'Verdi');
+});

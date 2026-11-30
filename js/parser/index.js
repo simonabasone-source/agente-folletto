@@ -361,6 +361,8 @@ const RE_PAROLA_CONDO = R('\\b(?:condominio|palazzina|palazzo)\\b');
 const RE_N_CAMPANELLI = R('\\b(\\d{1,3})\\s*(?:campanell[io]|appartament[io]|interni|famiglie)\\b');
 const RE_CONDO_N = R('\\b(?:condominio|palazzina|palazzo)\\s+(?:(?:di|da|con)\\s+)?(\\d{1,3})\\b(?!\\s*[a-z]\\b)');
 const RE_CIVICO_OVUNQUE = R('\\b(?:civico|numero)\\s*(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b');
+// "civico N" in mezzo o in fondo alla frase (anche "al civico N"), con virgole e spazi intorno
+const RE_CIVICO_IN_MEZZO = R('[\\s,]*(?:\\b(?:al|del|il)\\s+)?\\bcivico\\s*(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b[\\s,]*', 'iu');
 
 // Riconosce un condominio anche quando la frase non comincia con "Civico N condominio…".
 // Solo se nella frase non c'è un esito (altrimenti è un contatto).
@@ -395,7 +397,7 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
   let corrente = nuovoCtx(ctx);
   const items = [];
 
-  for (const frase of dividi(norm)) {
+  for (let frase of dividi(norm)) {
     const ad = frase.match(R('^\\b(?:adesso|ora|siamo)\\b\\s*'));
     if (ad) {
       const p = parsePosizioneAdesso(frase.slice(ad[0].length), corrente);
@@ -414,6 +416,19 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
       continue;
     }
 
+    // "Rossi civico 12 assente", "Rossi, al civico 12, assente", "Rossi assente civico 12" (Dani 30/11):
+    // "civico N" non fa mai parte del cognome → la frase diventa "civico 12 Rossi assente"
+    // e il numero va nel civico, come quando Dani lo dice per primo.
+    const testoOriginale = frase;
+    if (!RE_CIVICO.test(frase) && !RE_INTERNO.test(frase)) {
+      const dentro = frase.match(RE_CIVICO_IN_MEZZO);
+      if (dentro && frase.slice(0, dentro.index).replace(/[.,;\s]/g, '')) {
+        const senza = (frase.slice(0, dentro.index) + ' ' + frase.slice(dentro.index + dentro[0].length))
+          .replace(/\s+/g, ' ').replace(/^[\s,.;]+|[\s,.;]+$/g, '');
+        frase = `civico ${dentro[1]} ${senza}`;
+      }
+    }
+
     const civ = frase.match(RE_CIVICO);
     if (civ) {
       const civico = puliziaCivico(civ[2]);
@@ -424,7 +439,7 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
         corrente = { ...corrente, civico, condominio: { civico, campanelli } };
         items.push({
           tipo: 'posizione', sottotipo: 'condominio', comune: corrente.comune, via: corrente.via, civico, campanelli,
-          avvisi: campanelli ? [] : ['Quanti campanelli ha il condominio?'], testoOriginale: frase,
+          avvisi: campanelli ? [] : ['Quanti campanelli ha il condominio?'], testoOriginale,
         });
         const dopo = resto.slice(cond[0].length).trim();
         if (dopo.replace(/[.,;\s]/g, '')) {
@@ -436,7 +451,7 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
       if (corrente.condominio && corrente.condominio.civico !== civico) corrente = { ...corrente, condominio: null };
       corrente = { ...corrente, civico };
       if (!resto.replace(/[.,;\s]/g, '')) {
-        items.push({ tipo: 'posizione', sottotipo: 'civico', comune: corrente.comune, via: corrente.via, civico, avvisi: [], testoOriginale: frase });
+        items.push({ tipo: 'posizione', sottotipo: 'civico', comune: corrente.comune, via: corrente.via, civico, avvisi: [], testoOriginale });
         continue;
       }
       // "Civico 12 Rossi assente": se dopo il numero c'è un cognome, il nome è il cognome
@@ -446,7 +461,7 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
       const c = cognome
         ? parseContatto(frase.slice(civ[0].length + spazio), null, corrente, now)
         : parseContatto(frase, { identificativo: `Civico ${civico}`, lunghezza: civ[0].length }, corrente, now);
-      items.push({ ...c, comune: corrente.comune, via: corrente.via, civico, condominio: corrente.condominio, testoOriginale: frase });
+      items.push({ ...c, comune: corrente.comune, via: corrente.via, civico, condominio: corrente.condominio, testoOriginale });
       // la casa successiva ha un altro civico: non lo trasciniamo sui contatti dopo
       if (!corrente.condominio) corrente = { ...corrente, civico: null };
       continue;
@@ -455,12 +470,12 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
     const int = frase.match(RE_INTERNO);
     if (int) {
       const c = parseContatto(frase, { identificativo: capitalizza(int[0]), lunghezza: int[0].length }, corrente, now);
-      items.push({ ...c, comune: corrente.comune, via: corrente.via, civico: corrente.civico, condominio: corrente.condominio, testoOriginale: frase });
+      items.push({ ...c, comune: corrente.comune, via: corrente.via, civico: corrente.civico, condominio: corrente.condominio, testoOriginale });
       continue;
     }
 
     const c = parseContatto(frase, null, corrente, now);
-    items.push({ ...c, comune: corrente.comune, via: corrente.via, civico: corrente.civico, condominio: corrente.condominio, testoOriginale: frase });
+    items.push({ ...c, comune: corrente.comune, via: corrente.via, civico: corrente.civico, condominio: corrente.condominio, testoOriginale });
   }
 
   return { items, ctx: corrente, testoNormalizzato: norm };
