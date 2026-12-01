@@ -378,6 +378,56 @@ async def main():
         await ctx.set_offline(False)
 
         verifica('nessun errore JavaScript', not errori, errori)
+
+        # Dopo il controllo "nessun errore": qui gli errori li provochiamo apposta.
+        print('Avviso quando l\'app ha un problema (Simona 01/12)')
+        await pg.click('#nav button[data-vista=giro]'); await pg.wait_for_timeout(150)
+        await pg.evaluate("""(() => {
+            window.__rotto = true;
+            const orig = IDBObjectStore.prototype.put;
+            IDBObjectStore.prototype.put = function (...a) {
+                if (window.__rotto && this.name === 'contatti') throw new Error('prova guasto salvataggio');
+                return orig.apply(this, a);
+            };
+        })()""")
+        prima = await pg.evaluate("window.__folletto.stato.errori.length")
+        await pg.fill('#testo', 'Civico 50 Ferri assente'); await pg.click('#invia'); await pg.wait_for_timeout(300)
+        avviso = await pg.inner_text('#toast') if await pg.is_visible('#toast') else ''
+        verifica('salvataggio rotto: compare l\'avviso rosso "Non sono riuscito a salvare"',
+                 'Non sono riuscito a salvare' in avviso and await pg.locator('#toast.errore').count() == 1, avviso)
+        verifica('la frase resta nel campo, non si perde', await pg.input_value('#testo') == 'Civico 50 Ferri assente')
+        verifica('Ferri non risulta salvato', await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.identificativo === 'Ferri').length") == 0)
+        err = await pg.evaluate("window.__folletto.stato.errori.at(-1)")
+        verifica('errore annotato con frase e messaggio',
+                 await pg.evaluate("window.__folletto.stato.errori.length") == prima + 1 and err['frase'] == 'Civico 50 Ferri assente' and 'prova guasto' in err['messaggio'], err)
+        await pg.wait_for_timeout(4000)
+        verifica('l\'avviso rosso resta finché Dani non tocca OK', await pg.is_visible('#toast.errore'))
+        await pg.click('#toast button'); await pg.wait_for_timeout(150)
+        verifica('toccato OK l\'avviso sparisce', not await pg.is_visible('#toast'))
+        await pg.evaluate("window.__rotto = false")
+        await pg.click('#invia'); await pg.wait_for_timeout(300)
+        verifica('riprovando con Invia si salva, una volta sola',
+                 await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.identificativo === 'Ferri').length") == 1 and await pg.input_value('#testo') == '')
+        verifica('dopo un salvataggio riuscito il messaggio normale non è rosso', await pg.locator('#toast.errore').count() == 0)
+
+        print('Errore imprevisto in un altro punto dell\'app')
+        await pg.evaluate("setTimeout(() => { throw new Error('prova errore imprevisto'); }, 0)"); await pg.wait_for_timeout(300)
+        verifica('errore imprevisto: avviso rosso generico', 'annotato' in (await pg.inner_text('#toast')) and await pg.locator('#toast.errore').count() == 1)
+        verifica('errore imprevisto annotato', 'prova errore imprevisto' in await pg.evaluate("window.__folletto.stato.errori.at(-1).messaggio"))
+        await pg.click('#toast button'); await pg.wait_for_timeout(100)
+        await pg.reload(); await pg.wait_for_selector('#testo'); await pg.wait_for_timeout(300)
+        verifica('gli errori annotati restano dopo aver chiuso e riaperto l\'app',
+                 await pg.evaluate("window.__folletto.stato.errori.filter(e => !e.inviato).length") == 2)
+
+        print('Mandare gli errori a Simona')
+        await pg.click('#nav button[data-vista=menu]'); await pg.wait_for_timeout(200)
+        tasto = pg.locator('#m-errori')
+        verifica('nel Menu c\'è "Errori dell\'app da mandare a Simona (2)"', await tasto.count() == 1 and '(2)' in await tasto.inner_text())
+        await tasto.click(); await pg.wait_for_timeout(300)
+        testo = await pg.evaluate('window.__condiviso') or ''
+        verifica('il messaggio contiene la frase, l\'errore e la versione',
+                 'Civico 50 Ferri assente' in testo and 'prova guasto salvataggio' in testo and 'prova errore imprevisto' in testo and 'versione' in testo, testo[:300])
+        verifica('mandati: il tasto sparisce dal Menu', await pg.locator('#m-errori').count() == 0)
         await b.close()
     srv.shutdown()
 

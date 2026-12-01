@@ -130,6 +130,8 @@ h2 { font-size: 1.1rem; margin: 20px 4px 8px; color: var(--grigio); text-transfo
 #toast[hidden] { display: none; }
 #toast span { flex: 1; }
 #toast button { background: var(--giallo); color: var(--testo); font-weight: 800; min-height: 52px; }
+#toast.errore { background: var(--rosso); font-weight: 700; }
+#toast.errore button { background: #fff; min-width: 72px; }
 
 /* menu */
 .menu-voce { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--bordo); margin-bottom: 8px; }

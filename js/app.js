@@ -8,8 +8,9 @@ import { istantanea, differenze, parti } from './segnalazioni.js';
 import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica } from './aggiorna.js';
+import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.2 (Step 1)';
+const VERSIONE_APP = '1.9.3 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -24,6 +25,7 @@ const stato = {
   giornoVisto: null, // null = oggi; altrimenti un giorno precedente scelto con i tasti sopra la lista
   notifiche: [], // campanella: {id, tipo, titolo, righe, quando, letta}
   protetto: false,
+  errori: [], // errori dell'app da mandare a Simona (Simona 01/12)
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -43,6 +45,7 @@ async function avvio() {
 
   document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => vai(b.dataset.vista)));
   stato.notifiche = await db.leggiMeta('notifiche', []);
+  stato.errori = [...(await db.leggiMeta('errori', [])), ...stato.errori];
   await registraNovita();
   collegaListe();
   render();
@@ -59,7 +62,7 @@ async function avvio() {
     // nuova versione installata: notifica nella campanella (mai ricarica automatica)
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (avevaVersione) segnalaAggiornamento(); });
   }
-  window.__folletto = { segnalaAggiornamento, stato }; // usato dalle prove automatiche
+  window.__folletto = { segnalaAggiornamento, stato, registraErrore }; // usato dalle prove automatiche
 }
 
 // ---------------------------------------------------------------- campanella
@@ -289,7 +292,21 @@ function collegaListe() {
   });
 }
 
+// Invia protetto (Simona 01/12): se qualcosa va in errore Dani lo vede subito, la frase non si perde
+// e l'errore resta annotato per Simona. Prima il tasto restava muto senza dire niente.
 async function invia() {
+  const ta = $('#testo');
+  const testo = ta?.value.trim() ?? '';
+  try {
+    await salvaDettatura();
+  } catch (err) {
+    const salvato = !!testo && !ta.value.trim(); // il campo si svuota solo dopo il salvataggio
+    if (!salvato && testo) ta.value = testo;
+    await registraErrore('Invia', err, testo, { avviso: salvato ? AVVISO_SALVATO_MA : AVVISO_NON_SALVATO });
+  }
+}
+
+async function salvaDettatura() {
   const ta = $('#testo');
   const testo = ta.value.trim();
   if (!testo) { ta.focus(); return; }
@@ -622,6 +639,7 @@ function htmlMenu() {
     <p class="nota">Ogni volta che correggi qualcosa che l'app aveva capito male, finisce qui. Tocca per mandarle su WhatsApp.</p>
     <div id="m-segnala-dopo"></div>
     ${giaInviate().length ? `<button class="menu-voce" id="m-rimetti">Rimetti in elenco le frasi già mandate (${giaInviate().length})</button><p class="nota">Se a Simona non sono arrivate tutte: tocca qui e mandale di nuovo.</p>` : ''}
+    ${daMandare(stato.errori).length ? `<button class="menu-voce" id="m-errori" style="border:2px solid var(--rosso);font-weight:700">Errori dell'app da mandare a Simona (${daMandare(stato.errori).length})</button><p class="nota">Quando l'app ha un problema lo annota qui. Tocca per mandarlo su WhatsApp.</p>` : ''}
     <h2>Posizione</h2>
     <button class="menu-voce" id="m-pos">Cambia paese / via / civico a mano</button>
     <h2>Backup</h2>
@@ -685,6 +703,7 @@ async function inviaSegnalazioni() {
 
 function collegaMenu() {
   $('#m-segnala').addEventListener('click', inviaSegnalazioni);
+  $('#m-errori')?.addEventListener('click', inviaErrori);
   $('#m-rimetti')?.addEventListener('click', async () => {
     const l = giaInviate();
     await segnaInviate(l, false);
@@ -821,11 +840,57 @@ async function eliminaCondominio(id) {
 let timerToast = null;
 function toast(msg, annulla, etichetta = 'Annulla') {
   const t = $('#toast');
+  t.classList.remove('errore');
   t.innerHTML = `<span>${esc(msg)}</span>${annulla ? `<button type="button">${esc(etichetta)}</button>` : ''}`;
   t.hidden = false;
   clearTimeout(timerToast);
   if (annulla) t.querySelector('button').addEventListener('click', async () => { t.hidden = true; await annulla(); });
   timerToast = setTimeout(() => { t.hidden = true; }, annulla ? 7000 : 3500);
 }
+
+// ---------------------------------------------------------------- errori dell'app
+// Avviso rosso che resta finché Dani non tocca OK (un toast normale sparisce da solo).
+function avvisoErrore(msg) {
+  const t = $('#toast');
+  if (!t) return;
+  clearTimeout(timerToast);
+  t.classList.add('errore');
+  t.innerHTML = `<span>${esc(msg)}</span><button type="button">OK</button>`;
+  t.hidden = false;
+  t.querySelector('button').addEventListener('click', () => { t.hidden = true; t.classList.remove('errore'); $('#testo')?.focus(); });
+}
+
+let ultimoAvviso = 0;
+async function registraErrore(dove, err, frase = '', { avviso = AVVISO_GENERICO } = {}) {
+  try { console.error('[Folletto]', dove, err); } catch { /* niente */ }
+  const e = nuovoErrore({ dove, errore: err, frase, versione: NUMERO_VERSIONE });
+  stato.errori = aggiungi(stato.errori, e);
+  // l'avviso non si ripete a raffica se gli errori arrivano uno dietro l'altro
+  if (avviso !== AVVISO_GENERICO) avvisoErrore(avviso);
+  else if (Date.now() - ultimoAvviso > 10000) { avvisoErrore(avviso); ultimoAvviso = Date.now(); }
+  try { await db.scriviMeta('errori', stato.errori); } catch { /* il database stesso può essere il problema: resta in memoria */ }
+}
+
+async function inviaErrori() {
+  const lista = daMandare(stato.errori);
+  if (!lista.length) return;
+  const { testo, inclusi } = messaggioErrori(lista);
+  if (navigator.share) {
+    try { await navigator.share({ text: testo }); } catch (e) { if (e?.name === 'AbortError') return; window.open(`https://wa.me/?text=${encodeURIComponent(testo)}`, '_blank'); }
+  } else {
+    window.open(`https://wa.me/?text=${encodeURIComponent(testo)}`, '_blank');
+  }
+  const ids = new Set(inclusi.map((e) => e.id));
+  stato.errori = stato.errori.map((e) => (ids.has(e.id) ? { ...e, inviato: true } : e));
+  try { await db.scriviMeta('errori', stato.errori); } catch { /* niente */ }
+  const restano = daMandare(stato.errori).length;
+  toast(restano ? `Mandati ${inclusi.length}. Ne restano ${restano}: tocca di nuovo.` : 'Errori mandati. Grazie!');
+  render();
+}
+
+// errori imprevisti in qualsiasi punto dell'app
+// ("ResizeObserver loop" è un avviso innocuo del browser: non è un errore dell'app)
+window.addEventListener('error', (ev) => { if (/ResizeObserver/.test(ev.message ?? '')) return; registraErrore('App', ev.error ?? ev.message); });
+window.addEventListener('unhandledrejection', (ev) => { registraErrore('App', ev.reason); });
 
 avvio();
