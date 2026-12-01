@@ -7,6 +7,8 @@
 // uguali a civici diversi. Il civico è quello detto nella frase o, se non lo
 // dice, quello in cui si trova. Se i candidati sono più di uno l'app chiede,
 // non indovina.
+// Conta anche la via (e il paese): "Civico 3 assente" in Via Sicilia NON è il
+// "Civico 3" di Via Po dettato un'ora prima (Dani 01/12).
 
 const norm = (s) => (s ?? '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -14,7 +16,10 @@ export function candidati(contatti, it, giorno) {
   if (!it.identificativo) return [];
   const nome = norm(it.identificativo);
   const civico = norm(it.civico);
-  return contatti.filter((c) => c.giorno === giorno && norm(c.identificativo) === nome && norm(c.civico) === civico);
+  const via = norm(it.via);
+  const comune = norm(it.comune);
+  return contatti.filter((c) => c.giorno === giorno && norm(c.identificativo) === nome && norm(c.civico) === civico
+    && norm(c.via) === via && norm(c.comune) === comune);
 }
 
 const CAMPI_ESITO = ['esito', 'data', 'ora', 'oraTipo', 'daFissare'];

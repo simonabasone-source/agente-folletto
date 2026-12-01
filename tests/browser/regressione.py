@@ -269,8 +269,18 @@ async def main():
         verifica('in lista: nome "Fornari", il 35 nell\'indirizzo, mai "Civico" nel nome', 'Fornari Civico' not in riga_f and ' 35' in riga_f, riga_f)
         await detta(pg, 'Civico 35 Fornari non interessato')
         verifica('ridetto nell\'altro ordine: aggiorna lo stesso Fornari', await conta('Fornari') == 1 and await esito('Fornari', '35') == 'non_interessato')
+        # Dani 01/12: "Civico 3 assente" in Via Sicilia aggiornava il Civico 3 di Via Po (stesso giorno)
+        await detta(pg, 'Adesso Stradella via Po')
+        await detta(pg, 'Civico 3 non interessato')
+        await detta(pg, 'Adesso Stradella via Sicilia')
+        await detta(pg, 'Civico 3 assente')
+        civ3 = await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.identificativo === 'Civico 3' && c.comune === 'Stradella').map(c => c.via + ':' + c.esito).sort()")
+        verifica('"Civico 3 assente" in Via Sicilia: contatto nuovo, il Civico 3 di Via Po resta non interessato',
+                 civ3 == ['Via Po:non_interessato', 'Via Sicilia:assente'], civ3)
+        await detta(pg, 'Adesso Carpaneto via Mazzini')
         # Annulla dopo un aggiornamento: si torna a com'era
         await pg.fill('#testo', 'Civico 33 Bisotti non interessato'); await pg.click('#invia'); await pg.wait_for_timeout(250)
+        verifica('di nuovo in Via Mazzini: Bisotti 33 viene aggiornato, non duplicato', 'Aggiornato: Bisotti' in await pg.inner_text('#toast'), await pg.inner_text('#toast'))
         await pg.click('#toast button'); await pg.wait_for_timeout(250)
         verifica('Annulla dopo un aggiornamento: Bisotti 33 torna assente, nessuno sparisce', await esito('Bisotti', '33') == 'assente' and await conta('Bisotti') == 2)
         # due contatti uguali (stesso cognome e civico): l'app chiede quale
