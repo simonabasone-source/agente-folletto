@@ -10,7 +10,7 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.3 (Step 1)';
+const VERSIONE_APP = '1.9.4 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {

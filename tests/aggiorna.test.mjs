@@ -77,3 +77,18 @@ test('stesso civico in un\'altra via: NON è lui (Dani 01/12: «Civico 3 assente
   const it3 = leggi('Civico 3 non interessato', { comune: 'Broni', via: 'Via Po' });
   assert.deepEqual(candidati(lista, it3, G), []);
 });
+
+test('ridettare solo il cognome non cancella un appuntamento (assente sottinteso, Dani 01/12)', () => {
+  const vecchio = c('a', 'Lettieri Libri', '14', { esito: 'appuntamento', data: '2026-12-03', ora: '17:00', daFissare: false,
+    letto: { identificativo: 'Lettieri Libri', esito: 'appuntamento', data: '2026-12-03', ora: '17:00' } });
+  const it = leggi('Civico 14 lettieri libri', { via: 'Via Roma' });
+  assert.deepEqual(candidati([vecchio], it, G).map((x) => x.id), ['a']);
+  const n = applica(vecchio, it, now);
+  assert.equal(n.esito, 'appuntamento');
+  assert.equal(n.data, '2026-12-03');
+  assert.equal(n.ora, '17:00');
+  assert.equal(n.letto.esito, 'appuntamento');
+  // con un esito detto, invece, si aggiorna come sempre
+  const m = applica(vecchio, leggi('Civico 14 lettieri libri non interessato', { via: 'Via Roma' }), now);
+  assert.equal(m.esito, 'non_interessato');
+});

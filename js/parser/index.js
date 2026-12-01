@@ -14,13 +14,18 @@ const R = (src, flags = 'iu') => new RegExp(src.replace(/\\b/g, WB), flags);
 const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessat[aoie]\\b|\\bnon\\s+(?:gli|le)\\s+interessa\\b|\\bnon\\s+vuol(?:e|ono)\\b|\\bnon\\s+vogliono\\b");
 const RE_APP = R('\\bappuntament[oi]\\b|\\bfissat[oa]\\s+(?:per|il|alle|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|domani|oggi)\\b');
 const RE_RIP = R('\\b(?:ri)?passare\\b|\\bripass(?:o|a|i)\\b|\\b(?:ri)?tornare\\b|\\brichiamare\\b|\\brisentir(?:ci|si)\\b');
-const RE_ASS = R("\\bassent[ei]?\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
+// "asiente": la tastiera ha sentito male "assente" (Dani 01/12)
+const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
 
 // parole che chiudono il cognome ("Mitev marito ha detto..." -> "Mitev")
 const STOP = new Set(['marito', 'moglie', 'figlio', 'figlia', 'figli', 'signora', 'signore', 'signor', 'sig',
   'mamma', 'papà', 'nonna', 'nonno', "c'era", "c'è", 'ha', 'hanno', 'dice', 'dicono', 'detto', 'era',
   'erano', 'solo', 'non', 'cliente', 'già', 'gia', 'però', 'pero', 'anche', 'oggi', 'domani',
-  'appuntamento', 'assente', 'assenti', 'assent', 'ripassare', 'passare']);
+  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'ripassare', 'passare']);
+// "da fissare": Dani non ha ancora deciso il giorno, anche se ne nomina uno (Dani 01/12)
+const RE_DA_FISSARE = R('\\bda\\s+(?:fissare|definire|decidere|concordare|confermare)\\b');
+// parole che fanno pensare a un esito detto male: se ci sono, niente "assente" sottinteso
+const RE_QUASI_ESITO = R('\\b(?:interessat\\p{L}*|appuntament\\p{L}*|\\p{L}*passa\\p{L}*|fissat\\p{L}*|richiam\\p{L}*|torna\\p{L}*)\\b');
 
 // ---------- dettagli ----------
 const CONCORRENTI = ['dyson', 'rowenta', 'kirby', 'hoover', 'miele', 'kärcher', 'karcher', 'roomba', 'irobot',
@@ -279,7 +284,6 @@ function parseContatto(testoIntero, idPrefisso, ctx, now) {
   const bodyOffset = inizioBody;
   const spans = [];
   if (match && match.index >= bodyOffset) spans.push([match.index - bodyOffset, match.index - bodyOffset + match[0].length]);
-  if (!esito) avvisi.push('Esito non capito: scegli tu.');
 
   const c = {
     tipo: 'contatto',
@@ -291,7 +295,11 @@ function parseContatto(testoIntero, idPrefisso, ctx, now) {
     avvisi,
   };
 
-  if (esito === 'appuntamento' || esito === 'ripassare') {
+  if ((esito === 'appuntamento' || esito === 'ripassare') && RE_DA_FISSARE.test(body)) {
+    // "appuntamento lunedì da fissare": niente data inventata; il giorno detto resta nelle note
+    c.daFissare = true;
+    avvisi.push('Hai detto "da fissare": giorno e ora restano da fissare.');
+  } else if (esito === 'appuntamento' || esito === 'ripassare') {
     const d = risolviDataOra(body, now, esito);
     Object.assign(c, { data: d.data, ora: d.ora, oraTipo: d.oraTipo, daFissare: d.daFissare });
     avvisi.push(...d.avvisi);
@@ -339,6 +347,18 @@ function parseContatto(testoIntero, idPrefisso, ctx, now) {
 
   c.note = rimuoviSpans(body, spans);
   if (c.note === identificativo) c.note = '';
+
+  // Solo cognome e/o civico, nessun esito: "assente" è il segno di default di Dani (Dani 01/12,
+  // «Civico 14 lettieri libri» → assente). Il flag serve all'aggiornamento a voce: ridettare solo
+  // il cognome non deve mai cancellare un appuntamento già segnato.
+  if (!esito && !c.note && identificativo && !RE_QUASI_ESITO.test(testoIntero)
+    && (idPrefisso || !/\d/.test(identificativo))
+    && !c.telefono && !c.modello && !c.concorrente && !c.pretesto) {
+    c.esito = 'assente';
+    c.esitoSottinteso = true;
+  } else if (!esito) {
+    avvisi.push('Esito non capito: scegli tu.');
+  }
 
   c.daConfermare = c.esito === 'appuntamento' || c.esito === 'ripassare' || !c.esito || c.note.length > 0 || c.avvisi.length > 0;
   return c;

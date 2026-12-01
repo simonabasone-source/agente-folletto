@@ -345,3 +345,56 @@ test('cognome seguito dal civico: "civico" non entra mai nel cognome (Dani 30/11
   const t = uno('Verdi appuntamento domani alle 17 numero 333 123 4567', ctx);
   assert.equal(t.identificativo, 'Verdi');
 });
+
+// ---------- frasi di Dani del 27/11 e 01/12 (testo esatto) ----------
+const ctxDani = { comune: 'Stradella', via: 'Via Po' };
+
+test('«Richardi asiente»: "asiente" è assente e non entra nel cognome (Dani 01/12)', () => {
+  const c = analizza('Richardi asiente', { now: new Date(2026, 11, 1, 14, 52), ctx: ctxDani }).items[0];
+  assert.equal(c.identificativo, 'Richardi');
+  assert.equal(c.esito, 'assente');
+  assert.equal(c.daConfermare, false);
+});
+
+test('«Civico 14 lettieri libri»: solo civico e cognome → assente, il segno di default (Dani 01/12)', () => {
+  const c = analizza('Civico 14 lettieri libri', { now: new Date(2026, 11, 1, 15, 27), ctx: ctxDani }).items[0];
+  assert.equal(c.identificativo, 'Lettieri Libri');
+  assert.equal(c.civico, '14');
+  assert.equal(c.esito, 'assente');
+  assert.equal(c.esitoSottinteso, true);
+  assert.equal(c.daConfermare, false);
+  // solo il cognome, senza civico: anche
+  assert.equal(uno('Bianchi', ctxDani).esito, 'assente');
+  // "Civico 14" da solo resta un cambio di posizione, non un contatto
+  assert.equal(uno('Civico 14', ctxDani).tipo, 'posizione');
+});
+
+test('assente sottinteso solo se non c\'è altro: con note o parole da esito l\'app chiede', () => {
+  for (const t of ['Ferrari ha un cane', 'Rossi interessato', 'Rossi passa domani', 'Rossi 333 123 4567', 'Rossi VK220']) {
+    const c = uno(t, ctxDani);
+    assert.equal(c.esito, null, t);
+    assert.equal(c.daConfermare, true, t);
+    assert.ok(!c.esitoSottinteso, t);
+  }
+});
+
+test('«Civico 10 appuntamento lunedì da fissare chiamare Sofia scriverle»: da fissare, nessun lunedì inventato (Dani 01/12)', () => {
+  const c = analizza('Civico 10 appuntamento lunedì da fissare chiamare Sofia scriverle',
+    { now: new Date(2026, 11, 1, 19, 34), ctx: ctxDani }).items[0];
+  assert.equal(c.identificativo, 'Civico 10');
+  assert.equal(c.esito, 'appuntamento');
+  assert.equal(c.data, null);
+  assert.equal(c.ora, null);
+  assert.equal(c.daFissare, true);
+  assert.equal(c.daConfermare, true);
+  assert.match(c.note, /lunedì/, 'il giorno detto resta nelle note');
+  assert.match(c.note, /Sofia/);
+  // senza "da fissare" il lunedì resta lunedì
+  assert.equal(analizza('Civico 10 appuntamento lunedì alle 17', { now: new Date(2026, 11, 1, 19, 34), ctx: ctxDani }).items[0].data, '2026-12-07');
+});
+
+test('«Mitser miceva assente»: la correzione imparata diventa «Mitsev Miceva» (Dani 27/11)', () => {
+  const c = analizza('Mitser miceva assente', { now: new Date(2026, 10, 27, 18, 37), ctx: ctxDani, correzioni: [{ da: 'Mitser miceva', a: 'Mitsev Miceva' }] }).items[0];
+  assert.equal(c.identificativo, 'Mitsev Miceva');
+  assert.equal(c.esito, 'assente');
+});
