@@ -30,7 +30,8 @@ const CAMPI_DETTAGLIO = ['pretesto', 'modello', 'concorrente', 'telefono', 'rich
 // le frasi dettate prima restano conservate.
 export function applica(vecchio, it, now) {
   const n = structuredClone(vecchio);
-  for (const k of CAMPI_ESITO) n[k] = it[k] ?? (k === 'daFissare' ? false : null);
+  // solo cognome ridettato, senza esito: l'esito di prima resta (mai perdere un appuntamento)
+  if (!it.esitoSottinteso) for (const k of CAMPI_ESITO) n[k] = it[k] ?? (k === 'daFissare' ? false : null);
   for (const k of CAMPI_DETTAGLIO) if (it[k] != null) n[k] = it[k];
   n.note = [vecchio.note, it.note].filter((x) => x && x.trim()).join(' · ');
   n.testiPrecedenti = [...(vecchio.testiPrecedenti ?? []), { testo: vecchio.testoOriginale, creato: vecchio.aggiornato ?? vecchio.creato }];
@@ -40,6 +41,7 @@ export function applica(vecchio, it, now) {
   n.confermato = !it.daConfermare;
   // cosa ha capito l'app: esito/giorno/ora della nuova frase, ma il cognome resta quello letto la prima volta
   // (così una correzione del cognome non ancora mandata a Simona non si perde)
-  n.letto = { ...(vecchio.letto ?? {}), esito: it.esito ?? null, data: it.data ?? null, ora: it.ora ?? null, daFissare: !!it.daFissare };
+  n.letto = it.esitoSottinteso ? { ...(vecchio.letto ?? {}) }
+    : { ...(vecchio.letto ?? {}), esito: it.esito ?? null, data: it.data ?? null, ora: it.ora ?? null, daFissare: !!it.daFissare };
   return n;
 }

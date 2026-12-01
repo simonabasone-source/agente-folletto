@@ -277,6 +277,20 @@ async def main():
         civ3 = await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.identificativo === 'Civico 3' && c.comune === 'Stradella').map(c => c.via + ':' + c.esito).sort()")
         verifica('"Civico 3 assente" in Via Sicilia: contatto nuovo, il Civico 3 di Via Po resta non interessato',
                  civ3 == ['Via Po:non_interessato', 'Via Sicilia:assente'], civ3)
+        # Dani 01/12: solo civico e cognome → assente (segno di default), senza scheda
+        aperta = await detta(pg, 'Civico 14 lettieri libri', conferma=False)
+        verifica('"Civico 14 lettieri libri": salvato assente senza scheda', not aperta and await esito('Lettieri Libri', '14') == 'assente')
+        aperta = await detta(pg, 'Richardi asiente', conferma=False)
+        verifica('"Richardi asiente": cognome Richardi, assente, senza scheda', not aperta and await conta('Richardi') == 1 and await pg.evaluate("window.__folletto.stato.contatti.find(c => c.identificativo === 'Richardi')?.esito") == 'assente')
+        await detta(pg, 'Civico 14 lettieri libri appuntamento domani alle 11')
+        await detta(pg, 'Civico 14 lettieri libri', conferma=False)
+        verifica('ridetto solo il cognome: l\'appuntamento di Lettieri Libri resta', await conta('Lettieri Libri') == 1 and await esito('Lettieri Libri', '14') == 'appuntamento')
+        aperta = await detta(pg, 'Civico 10 appuntamento lunedì da fissare chiamare Sofia scriverle', conferma=False)
+        quando = await pg.inner_text('#s-quando') if aperta else ''
+        verifica('"lunedì da fissare": scheda aperta, nessun lunedì inventato', aperta and 'unedì' not in quando, quando)
+        await pg.click('#s-conferma'); await pg.wait_for_timeout(150)
+        c10 = await pg.evaluate("window.__folletto.stato.contatti.find(c => c.identificativo === 'Civico 10' && c.via === 'Via Sicilia')")
+        verifica('Civico 10: appuntamento da fissare, senza data', c10 and c10['esito'] == 'appuntamento' and c10['daFissare'] and not c10['data'], c10)
         await detta(pg, 'Adesso Carpaneto via Mazzini')
         # Annulla dopo un aggiornamento: si torna a com'era
         await pg.fill('#testo', 'Civico 33 Bisotti non interessato'); await pg.click('#invia'); await pg.wait_for_timeout(250)

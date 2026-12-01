@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.4',
+    righe: [
+      'Se detti solo civico e cognome ("Civico 14 Lettieri") l\'app segna assente da sola. Se il cliente aveva già un appuntamento, l\'appuntamento resta.',
+      'Se dici "da fissare" (es. "appuntamento lunedì da fissare") l\'app non mette nessun giorno: resta da fissare, e quello che hai detto resta nelle note.',
+    ],
+  },
+  {
     versione: '1.9.3',
     righe: [
       'Se l\'app ha un problema te lo dice con un avviso rosso: la frase resta nel campo, tocca Invia per riprovare.',
