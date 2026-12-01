@@ -7,7 +7,7 @@ const now = new Date('2026-11-27T11:00:00');
 const G = '2026-11-27';
 const leggi = (t, ctx) => analizza(t, { now, ctx, correzioni: [] }).items[0];
 const c = (id, identificativo, civico, extra = {}) => ({
-  id, giorno: G, identificativo, civico, esito: 'assente', note: '', testoOriginale: `${identificativo} assente`,
+  id, giorno: G, via: 'Via Roma', identificativo, civico, esito: 'assente', note: '', testoOriginale: `${identificativo} assente`,
   creato: '2026-11-27T10:30:00.000Z', letto: { identificativo, esito: 'assente' }, ...extra,
 });
 
@@ -36,7 +36,7 @@ test('nessun civico da nessuna parte: due Bisotti senza civico → due candidati
 
 test('solo i contatti di oggi, cognome senza maiuscole/spazi in più', () => {
   const lista = [c('a', 'Boselli Terret', '3', { giorno: '2026-11-26' }), c('b', 'boselli  terret', '3')];
-  assert.deepEqual(candidati(lista, leggi('Civico 3 Boselli terret non interessato', {}), G).map((x) => x.id), ['b']);
+  assert.deepEqual(candidati(lista, leggi('Civico 3 Boselli terret non interessato', { via: 'Via Roma' }), G).map((x) => x.id), ['b']);
 });
 
 test('aggiornamento: nuovo esito, giorno e ora; la frase vecchia resta; nessun doppione', () => {
@@ -62,4 +62,18 @@ test('aggiornamento a non interessato: salvato senza scheda; il cognome letto la
   assert.equal(n.confermato, true);
   assert.equal(n.letto.identificativo, 'Da Getty');
   assert.equal(n.letto.esito, 'non_interessato');
+});
+
+test('stesso civico in un\'altra via: NON è lui (Dani 01/12: «Civico 3 assente» in Via Sicilia aggiornava il Civico 3 di Via Po)', () => {
+  const lista = [
+    c('po', 'Civico 3', '3', { comune: 'Stradella', via: 'Via Po' }),
+    c('sard', 'Civico 3', '3', { comune: 'Stradella', via: 'Via Sardegna' }),
+  ];
+  const it = leggi('Civico 3 assente', { comune: 'Stradella', via: 'Via Sicilia' });
+  assert.deepEqual(candidati(lista, it, G), []);
+  const it2 = leggi('Civico 3 non interessato', { comune: 'Stradella', via: 'Via Po' });
+  assert.deepEqual(candidati(lista, it2, G).map((x) => x.id), ['po']);
+  // stessa via in un altro paese: non è lui
+  const it3 = leggi('Civico 3 non interessato', { comune: 'Broni', via: 'Via Po' });
+  assert.deepEqual(candidati(lista, it3, G), []);
 });

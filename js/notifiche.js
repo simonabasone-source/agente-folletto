@@ -5,6 +5,12 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.2',
+    righe: [
+      'Corretto: «Civico 3 assente» in una via nuova non modifica più il Civico 3 di un\'altra via. L\'app aggiorna un contatto solo se è nella stessa via.',
+    ],
+  },
+  {
     versione: '1.9.1',
     righe: [
       'Puoi dire il civico anche dopo il cognome: «Rossi civico 12 assente». Il cognome resta Rossi e il 12 va nel civico.',
