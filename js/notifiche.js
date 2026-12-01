@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.3',
+    righe: [
+      'Se l\'app ha un problema te lo dice con un avviso rosso: la frase resta nel campo, tocca Invia per riprovare.',
+      'L\'errore viene annotato da solo: in Menu trovi "Errori dell\'app da mandare a Simona". Mandalo la sera insieme alle frasi.',
+    ],
+  },
+  {
     versione: '1.9.2',
     righe: [
       'Corretto: «Civico 3 assente» in una via nuova non modifica più il Civico 3 di un\'altra via. L\'app aggiorna un contatto solo se è nella stessa via.',
