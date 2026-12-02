@@ -7,10 +7,10 @@ import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno } from './ag
 import { istantanea, differenze, parti } from './segnalazioni.js';
 import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
-import { candidati, applica } from './aggiorna.js';
+import { candidati, applica, correggiCivico, civicoDalNome } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.4 (Step 1)';
+const VERSIONE_APP = '1.9.5 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -420,6 +420,7 @@ function scegliContatto(cand, it) {
 
 // ---------------------------------------------------------------- scheda di conferma
 let bozza = null;
+let bozzaPrima = null; // nome e civico come erano all'apertura della scheda
 let toccatoData = false;
 let toccatoNome = false;
 let eliminaArmato = false;
@@ -430,6 +431,7 @@ let apertaDaLista = null; // { scroll } oppure null
 function apriScheda(c, { daLista = false } = {}) {
   if (daLista && $('#scheda').hidden) apertaDaLista = { scroll: window.scrollY };
   bozza = structuredClone(c);
+  bozzaPrima = { identificativo: c.identificativo, civico: c.civico ?? null };
   toccatoData = false;
   toccatoNome = false;
   eliminaArmato = false;
@@ -486,7 +488,10 @@ function disegnaScheda() {
   $('#scheda').innerHTML = `
     <div class="contenuto">
       ${rimasti ? `<p class="coda">Ancora ${rimasti} da confermare dopo questo</p>` : ''}
-      <label class="campo"><span>Cognome o civico</span><input id="s-nome" value="${esc(bozza.identificativo)}" autocomplete="off"></label>
+      <div class="nome-civico">
+        <label class="campo"><span>Cognome o civico</span><input id="s-nome" value="${esc(bozza.identificativo)}" autocomplete="off"></label>
+        <label class="campo"><span>Civico</span><input id="s-civico" value="${esc(bozza.civico ?? '')}" autocomplete="off"></label>
+      </div>
       <div class="esiti">
         ${['appuntamento', 'ripassare', 'non_interessato', 'assente'].map((e) => `<button type="button" data-esito="${e}" class="${bozza.esito === e ? 'scelto' : ''}">${ETICHETTA[e]}</button>`).join('')}
       </div>
@@ -531,6 +536,13 @@ function salvaCampiTesto() {
   bozza.note = $('#s-note')?.value.trim() ?? bozza.note;
   bozza.telefono = ($('#s-tel')?.value ?? bozza.telefono ?? '').replace(/[^\d+]/g, '') || null;
   bozza.identificativo = $('#s-nome')?.value.trim() ?? bozza.identificativo;
+  // civico corretto a mano (Dani 02/12); "Civico 14" scritto nel nome vale anche come civico
+  const nomeCambiato = bozza.identificativo !== bozzaPrima?.identificativo;
+  const civicoScritto = $('#s-civico') ? $('#s-civico').value : bozza.civico;
+  const civicoNome = nomeCambiato ? civicoDalNome(bozza.identificativo) : null;
+  const nuovoCivico = civicoNome && (civicoScritto ?? '') === (bozzaPrima?.civico ?? '') ? civicoNome : civicoScritto;
+  const condo = bozza.condominioId ? stato.posizioni.find((p) => p.id === bozza.condominioId) : null;
+  bozza = correggiCivico(bozza, nuovoCivico, condo?.civico ?? null);
 }
 
 function aggiornaQuando() {

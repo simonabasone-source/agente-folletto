@@ -45,3 +45,24 @@ export function applica(vecchio, it, now) {
     : { ...(vecchio.letto ?? {}), esito: it.esito ?? null, data: it.data ?? null, ora: it.ora ?? null, daFissare: !!it.daFissare };
   return n;
 }
+
+// Civico corretto a mano dalla scheda (Dani 02/12: "se sbaglio il civico non riesco a cambiarlo").
+// - il civico si scrive come lo detta il parser: maiuscolo, senza spazi ("4 b" → "4B"); vuoto = nessun civico
+// - un contatto segnato solo col civico ("Civico 12") cambia anche nome ("Civico 14")
+// - se il civico nuovo non è quello del condominio, il contatto esce dal condominio e diventa casa singola
+export function correggiCivico(c, civicoNuovo, civicoCondominio = null) {
+  const civico = (civicoNuovo ?? '').toString().replace(/\s+/g, '').toUpperCase() || null;
+  const n = { ...c };
+  const vecchio = c.civico ?? null;
+  if (civico === vecchio) return n;
+  n.civico = civico;
+  if (vecchio && norm(c.identificativo) === norm(`civico ${vecchio}`)) n.identificativo = civico ? `Civico ${civico}` : c.identificativo;
+  if (c.condominioId && civicoCondominio && civico !== civicoCondominio) n.condominioId = null;
+  return n;
+}
+
+// "Civico 14" scritto a mano nel nome: il numero va anche nel civico
+export function civicoDalNome(nome) {
+  const m = (nome ?? '').trim().match(/^civico\s*(\d{1,4}\s*[a-z]?)$/i);
+  return m ? m[1].replace(/\s+/g, '').toUpperCase() : null;
+}
