@@ -112,6 +112,7 @@ h2 { font-size: 1.1rem; margin: 20px 4px 8px; color: var(--grigio); text-transfo
 .esiti button.scelto[data-esito="non_interessato"] { background: var(--no); }
 .esiti button.scelto[data-esito="assente"] { background: var(--ass); }
 .data-ora { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
+.nome-civico { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; }
 .spunta { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 4px; }
 .spunta input { width: 26px; height: 26px; }
 .dettagli { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }

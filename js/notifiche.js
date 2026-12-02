@@ -5,6 +5,12 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.5',
+    righe: [
+      'Se hai sbagliato il civico, tocca la riga: accanto al cognome c\'è il campo Civico, scrivi quello giusto e tocca Conferma.',
+    ],
+  },
+  {
     versione: '1.9.4',
     righe: [
       'Se detti solo civico e cognome ("Civico 14 Lettieri") l\'app segna assente da sola. Se il cliente aveva già un appuntamento, l\'appuntamento resta.',

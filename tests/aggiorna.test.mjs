@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidati, applica } from '../js/aggiorna.js';
+import { candidati, applica, correggiCivico, civicoDalNome } from '../js/aggiorna.js';
 import { analizza } from '../js/parser/index.js';
 
 const now = new Date('2026-11-27T11:00:00');
@@ -91,4 +91,43 @@ test('ridettare solo il cognome non cancella un appuntamento (assente sottinteso
   // con un esito detto, invece, si aggiorna come sempre
   const m = applica(vecchio, leggi('Civico 14 lettieri libri non interessato', { via: 'Via Roma' }), now);
   assert.equal(m.esito, 'non_interessato');
+});
+
+// ---------- civico corretto a mano dalla scheda (Dani 02/12) ----------
+test('civico sbagliato si corregge: Rossi 12 → Rossi 14, il cognome non cambia', () => {
+  const n = correggiCivico(c('a', 'Rossi', '12'), '14');
+  assert.equal(n.civico, '14');
+  assert.equal(n.identificativo, 'Rossi');
+});
+
+test('contatto segnato solo col civico: cambia anche il nome ("Civico 12" → "Civico 14")', () => {
+  const n = correggiCivico(c('a', 'Civico 12', '12'), '14');
+  assert.equal(n.civico, '14');
+  assert.equal(n.identificativo, 'Civico 14');
+});
+
+test('civico scritto come lo detta il parser: "4 b" → "4B"; vuoto = nessun civico', () => {
+  assert.equal(correggiCivico(c('a', 'Rossi', '4'), '4 b').civico, '4B');
+  assert.equal(correggiCivico(c('a', 'Rossi', '4'), '  ').civico, null);
+  const uguale = c('a', 'Rossi', '4B');
+  assert.deepEqual(correggiCivico(uguale, '4b'), uguale, 'stesso civico: niente cambia');
+});
+
+test('nel condominio: civico diverso → esce dal condominio; stesso civico → resta', () => {
+  const dentro = c('a', 'Rossi', '30', { condominioId: 'cond-30' });
+  assert.equal(correggiCivico(dentro, '32', '30').condominioId, null);
+  assert.equal(correggiCivico({ ...dentro, civico: '3' }, '30', '30').condominioId, 'cond-30');
+});
+
+test('"Civico 14" scritto nel nome vale come civico', () => {
+  assert.equal(civicoDalNome('Civico 14'), '14');
+  assert.equal(civicoDalNome('civico 4 b'), '4B');
+  assert.equal(civicoDalNome('Rossi'), null);
+  assert.equal(civicoDalNome('Civico 14 Rossi'), null);
+});
+
+test('dopo la correzione l\'aggiornamento a voce lo ritrova col civico giusto', () => {
+  const n = correggiCivico(c('a', 'Rossi', '12'), '14');
+  assert.deepEqual(candidati([n], leggi('Civico 14 Rossi non interessato', { via: 'Via Roma' }), G).map((x) => x.id), ['a']);
+  assert.deepEqual(candidati([n], leggi('Civico 12 Rossi non interessato', { via: 'Via Roma' }), G), []);
 });
