@@ -244,7 +244,9 @@ async def main():
         punto = await pg.evaluate("""(() => { const b = [...document.querySelectorAll('#lista-oggi button[data-id]')]
             .find(b => { const r = b.getBoundingClientRect(); return r.height > 0 && r.top > 250 && r.bottom < innerHeight - 150; });
             const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()""")
-        sotto_dito = await pg.evaluate(f"(document.elementFromPoint({punto[0]}, {punto[1]})?.closest('button, summary, #toast, #nav')?.outerHTML ?? 'niente').slice(0, 200)")
+        sotto_dito = await pg.evaluate(f"""(() => {{ let e = document.elementFromPoint({punto[0]}, {punto[1]}); const v = [];
+            while (e && v.length < 6) {{ v.push(e.tagName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '')); e = e.parentElement; }}
+            return v.join(' < ') + ' | aperti: ' + [...document.querySelectorAll('dialog[open], [hidden=false]')].map(d => d.className || d.id).join(','); }})()""")
         await pg.mouse.click(punto[0], punto[1]); await pg.wait_for_timeout(250)
         verifica('toccando la riga si apre la scheda', await pg.is_visible('#s-conferma'), (punto, info, sotto_dito))
         await pg.click('#scheda .esiti button[data-esito=non_interessato]', timeout=3000)
