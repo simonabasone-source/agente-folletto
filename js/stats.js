@@ -32,3 +32,23 @@ export function statistiche(posizioni, contatti, giorno) {
 
   return s;
 }
+
+// Riepilogo di un condominio per esito (Dani 03/12): i campanelli senza esito dettato
+// e quelli segnati "assente" sono tutti assenti; gli altri esiti si contano a parte.
+export function riepilogoCondominio(cond, contatti) {
+  const dentro = contatti.filter((c) => c.condominioId === cond.id);
+  const tot = Math.max(cond.campanelli ?? 0, dentro.length);
+  const conta = (e) => dentro.filter((c) => c.esito === e).length;
+  const r = { tot, nonInteressati: conta('non_interessato'), appuntamenti: conta('appuntamento'), ripassi: conta('ripassare') };
+  r.assenti = tot - r.nonInteressati - r.appuntamenti - r.ripassi;
+  return r;
+}
+
+export function testoRiepilogoCondominio(r) {
+  const parti = [];
+  if (r.assenti) parti.push(`${r.assenti} ${r.assenti === 1 ? 'assente' : 'assenti'}`);
+  if (r.nonInteressati) parti.push(`${r.nonInteressati} non ${r.nonInteressati === 1 ? 'interessato' : 'interessati'}`);
+  if (r.appuntamenti) parti.push(`${r.appuntamenti} ${r.appuntamenti === 1 ? 'appuntamento' : 'appuntamenti'}`);
+  if (r.ripassi) parti.push(`${r.ripassi} da ripassare`);
+  return parti.join(' · ') || 'nessun campanello';
+}

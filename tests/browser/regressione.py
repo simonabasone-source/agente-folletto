@@ -62,6 +62,18 @@ async def riga(pg, testo):
     await pg.wait_for_timeout(200)
 
 
+async def riga_id(pg, filtro_js):
+    """Tocca la riga del contatto trovato con un filtro JS (serve per i contatti segnati solo col civico,
+    che in lista non hanno testo nel nome)."""
+    cid = await pg.evaluate(f"window.__folletto.stato.contatti.find({filtro_js}).id")
+    btn = pg.locator(f'#lista-oggi button[data-id="{cid}"]')
+    if not await btn.is_visible():
+        await pg.locator('#lista-oggi details.via', has=btn).locator('summary').click()
+        await pg.wait_for_timeout(150)
+    await btn.click()
+    await pg.wait_for_timeout(200)
+
+
 async def lancia_browser(p):
     try:
         return await p.chromium.launch(channel='chrome')
@@ -124,6 +136,9 @@ async def main():
         num = await pg.inner_text('#contatori')
         verifica('campanelli contati (6 case + 10 condominio)', num.split('\n')[0].strip() == '16', num)
         await pg.evaluate("document.querySelector('#toast').hidden = true")
+
+        riepilogo = await pg.locator('#lista-oggi button[data-condo] .sotto').first.text_content()
+        verifica('riga del condominio: 9 assenti · 1 non interessato (Dani 03/12)', riepilogo.startswith('9 assenti · 1 non interessato'), riepilogo)
 
         print('Tendine per via')
         tendine = await pg.locator('#lista-oggi details.via').count()
@@ -304,17 +319,39 @@ async def main():
         await detta(pg, 'Civico 23 Moretti non interessato')
         verifica('ridettato col civico giusto: aggiorna lo stesso Moretti', await conta('Moretti') == 1 and await esito('Moretti', '23') == 'non_interessato')
         await detta(pg, 'Civico 25 assente')
-        await riga(pg, 'Civico 25')
+        await riga_id(pg, "c => c.identificativo === 'Civico 25' && c.via === 'Via Sicilia'")
         await pg.fill('#s-civico', '27')
         await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
         c27 = await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.via === 'Via Sicilia' && (c.civico === '25' || c.civico === '27')).map(c => c.identificativo + ':' + c.civico)")
         verifica('solo civico: "Civico 25" diventa "Civico 27"', c27 == ['Civico 27:27'], c27)
         await detta(pg, 'Civico 29 assente')
-        await riga(pg, 'Civico 29')
+        await riga_id(pg, "c => c.identificativo === 'Civico 29' && c.via === 'Via Sicilia'")
         await pg.fill('#s-nome', 'Civico 31')
         await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
         c31 = await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.via === 'Via Sicilia' && (c.civico === '29' || c.civico === '31')).map(c => c.identificativo + ':' + c.civico)")
         verifica('"Civico 31" scritto nel nome: cambia anche il civico', c31 == ['Civico 31:31'], c31)
+        print('Solo civico: cognome vuoto (Dani 03/12)')
+        await detta(pg, 'Civico 6 assente')
+        c6 = "c => c.identificativo === 'Civico 6' && c.via === 'Via Sicilia'"
+        id6 = await pg.evaluate(f"window.__folletto.stato.contatti.find({c6}).id")
+        nome6 = await pg.locator(f'#lista-oggi button[data-id="{id6}"] .nome').text_content()
+        sin6 = await pg.locator(f'#lista-oggi button[data-id="{id6}"] .ora').text_content()
+        verifica('«Civico 6 assente»: in lista il cognome è vuoto, il 6 resta a sinistra', nome6.strip() == '' and sin6.strip() == '6', (nome6, sin6))
+        await riga_id(pg, c6)
+        verifica('nella scheda il campo Cognome è vuoto e il Civico è 6', await pg.input_value('#s-nome') == '' and await pg.input_value('#s-civico') == '6',
+                 (await pg.input_value('#s-nome'), await pg.input_value('#s-civico')))
+        await pg.click('#scheda .esiti button[data-esito=non_interessato]')
+        await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
+        r6 = await pg.evaluate(f"(() => {{ const c = window.__folletto.stato.contatti.find(c => c.id === '{id6}'); return [c.identificativo, c.civico, c.esito, !!c.segnalazione]; }})()")
+        verifica('confermato col cognome vuoto: resta il contatto del civico 6, niente frase da mandare', r6 == ['Civico 6', '6', 'non_interessato', False], r6)
+        await detta(pg, 'Civico 6 assente')
+        n6 = await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.civico === '6' && c.via === 'Via Sicilia').length")
+        verifica('ridettato «Civico 6 assente»: aggiorna lo stesso, nessun doppione', n6 == 1, n6)
+        await riga_id(pg, c6)
+        await pg.fill('#s-nome', 'Ferrari')
+        await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
+        f6 = await pg.evaluate(f"(() => {{ const c = window.__folletto.stato.contatti.find(c => c.id === '{id6}'); return [c.identificativo, c.civico]; }})()")
+        verifica('scritto un cognome nel campo vuoto: diventa Ferrari al civico 6', f6 == ['Ferrari', '6'], f6)
         segn = await pg.evaluate("window.__folletto.stato.contatti.filter(c => c.identificativo === 'Moretti' && c.segnalazione).length")
         verifica('correggere solo il civico non finisce tra le frasi da mandare', segn == 0, segn)
         await detta(pg, 'Adesso Carpaneto via Mazzini')

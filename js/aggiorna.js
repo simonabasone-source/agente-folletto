@@ -66,3 +66,10 @@ export function civicoDalNome(nome) {
   const m = (nome ?? '').trim().match(/^civico\s*(\d{1,4}\s*[a-z]?)$/i);
   return m ? m[1].replace(/\s+/g, '').toUpperCase() : null;
 }
+
+// Contatto segnato solo col civico ("Civico 6 assente"): dentro l'app il nome resta "Civico 6"
+// (serve a ritrovarlo con l'aggiornamento a voce), ma nella lista e nella scheda il cognome
+// si mostra vuoto, perché il civico è già a sinistra (Dani 03/12: "civico 6 non è un cognome").
+export function soloCivico(c) {
+  return !!c?.civico && norm(c.identificativo) === norm(`civico ${c.civico}`);
+}

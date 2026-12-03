@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statistiche } from '../js/stats.js';
+import { statistiche, riepilogoCondominio, testoRiepilogoCondominio } from '../js/stats.js';
 import { vociAgenda, daFissare, sovrapposizioni } from '../js/agenda.js';
 
 const G = '2026-11-26';
@@ -64,4 +64,31 @@ test('due condomini da 12 senza nessun cognome = 24 campanelli, 24 assenti', () 
   const s = statistiche(posizioni, [], G);
   assert.equal(s.campanelli, 24);
   assert.equal(s.assenti, 24);
+});
+
+// Dani 03/12: "Condominio · 10 campanelli — 10 con esito · 0 assenti" era sbagliato:
+// 8 erano segnati assente e 2 non interessato
+test('condominio di Dani 03/12: 8 assenti segnati + 2 non interessati', () => {
+  const cond = { id: 'p4', campanelli: 10 };
+  const esiti = ['assente', 'assente', 'assente', 'assente', 'assente', 'assente', 'non_interessato', 'assente', 'non_interessato', 'assente'];
+  const contatti = esiti.map((esito, i) => ({ id: `c${i}`, esito, condominioId: 'p4' }));
+  const r = riepilogoCondominio(cond, contatti);
+  assert.deepEqual(r, { tot: 10, assenti: 8, nonInteressati: 2, appuntamenti: 0, ripassi: 0 });
+  assert.equal(testoRiepilogoCondominio(r), '8 assenti · 2 non interessati');
+});
+
+test('condominio: campanelli senza esito dettato + assenti segnati = assenti; altri esiti a parte', () => {
+  const cond = { id: 'p1', campanelli: 12 };
+  const contatti = [
+    { id: 'a', esito: 'assente', condominioId: 'p1' },
+    { id: 'b', esito: 'appuntamento', condominioId: 'p1' },
+    { id: 'c', esito: 'ripassare', condominioId: 'p1' },
+    { id: 'd', esito: 'non_interessato', condominioId: 'p1' },
+    { id: 'e', esito: 'non_interessato', condominioId: 'altro' },
+  ];
+  const r = riepilogoCondominio(cond, contatti);
+  assert.deepEqual(r, { tot: 12, assenti: 9, nonInteressati: 1, appuntamenti: 1, ripassi: 1 });
+  assert.equal(testoRiepilogoCondominio(r), '9 assenti · 1 non interessato · 1 appuntamento · 1 da ripassare');
+  assert.equal(testoRiepilogoCondominio(riepilogoCondominio({ id: 'x', campanelli: 1 }, [])), '1 assente');
+  assert.equal(testoRiepilogoCondominio(riepilogoCondominio({ id: 'x', campanelli: 0 }, [])), 'nessun campanello');
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidati, applica, correggiCivico, civicoDalNome } from '../js/aggiorna.js';
+import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from '../js/aggiorna.js';
 import { analizza } from '../js/parser/index.js';
 
 const now = new Date('2026-11-27T11:00:00');
@@ -130,4 +130,15 @@ test('dopo la correzione l\'aggiornamento a voce lo ritrova col civico giusto', 
   const n = correggiCivico(c('a', 'Rossi', '12'), '14');
   assert.deepEqual(candidati([n], leggi('Civico 14 Rossi non interessato', { via: 'Via Roma' }), G).map((x) => x.id), ['a']);
   assert.deepEqual(candidati([n], leggi('Civico 12 Rossi non interessato', { via: 'Via Roma' }), G), []);
+});
+
+// Dani 03/12: "Civico 6" non è un cognome → nella lista e nella scheda il cognome si vede vuoto
+test('soloCivico: riconosce i contatti segnati solo col civico', () => {
+  assert.equal(soloCivico(leggi('Civico 6 assente')), true);
+  assert.equal(soloCivico(c('a', 'Civico 6', '6')), true);
+  assert.equal(soloCivico(c('a', 'Civico 4B', '4B')), true);
+  assert.equal(soloCivico(c('a', 'Rossi', '6')), false);
+  assert.equal(soloCivico(c('a', 'Civico 6', '8')), false);
+  assert.equal(soloCivico(c('a', 'Civico 6', null)), false);
+  assert.equal(soloCivico(null), false);
 });
