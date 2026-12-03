@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.6',
+    righe: [
+      'La riga del condominio ora conta giusto: assenti, non interessati, appuntamenti e ripassi.',
+      'Se detti solo il civico ("Civico 6 assente") il cognome resta vuoto: il 6 lo vedi a sinistra.',
+    ],
+  },
+  {
     versione: '1.9.5',
     righe: [
       'Se hai sbagliato il civico, tocca la riga: accanto al cognome c\'è il campo Civico, scrivi quello giusto e tocca Conferma.',

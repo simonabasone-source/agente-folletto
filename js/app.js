@@ -2,15 +2,15 @@
 import { analizza } from './parser/index.js';
 import { isoDate, isoTime, dataEstesa, dataBreve, addDays } from './parser/dates.js';
 import * as db from './db.js';
-import { statistiche } from './stats.js';
+import { statistiche, riepilogoCondominio, testoRiepilogoCondominio } from './stats.js';
 import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno } from './agenda.js';
 import { istantanea, differenze, parti } from './segnalazioni.js';
 import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
-import { candidati, applica, correggiCivico, civicoDalNome } from './aggiorna.js';
+import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.5 (Step 1)';
+const VERSIONE_APP = '1.9.6 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -251,12 +251,11 @@ function aggiornaGiro() {
 }
 
 function rigaCondominio(p) {
-  const dentro = stato.contatti.filter((c) => c.condominioId === p.id).length;
-  const tot = Math.max(p.campanelli ?? 0, dentro);
+  const r = riepilogoCondominio(p, stato.contatti);
   return `<li class="condominio"><button data-condo="${p.id}">
       <span class="ora">${esc(p.civico ?? '–')}</span>
-      <span><span class="nome">Condominio · ${tot} campanelli</span></span>
-      <span class="sotto">${dentro} con esito · ${tot - dentro} assenti — tocca per correggere o eliminare</span>
+      <span><span class="nome">Condominio · ${r.tot} campanelli</span></span>
+      <span class="sotto">${testoRiepilogoCondominio(r)} — tocca per correggere o eliminare</span>
     </button></li>`;
 }
 
@@ -272,7 +271,7 @@ function rigaContatto(c, sinistra, { senzaIndirizzo = false, nelCondominio = fal
   const sotto = [quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
   return `<li class="e-${c.esito}${c.confermato ? '' : ' da-confermare'}${nelCondominio ? ' in-condominio' : ''}"><button data-id="${c.id}">
       <span class="ora">${esc(sinistra)}</span>
-      <span><span class="nome">${esc(c.identificativo || '?')}</span> <span class="badge b-${c.esito}">${ETICHETTA[c.esito]}</span>${c.confermato ? '' : ' <span class="badge b-null">da confermare</span>'}</span>
+      <span><span class="nome">${soloCivico(c) ? '' : esc(c.identificativo || '?')}</span> <span class="badge b-${c.esito}">${ETICHETTA[c.esito]}</span>${c.confermato ? '' : ' <span class="badge b-null">da confermare</span>'}</span>
       <span class="sotto">${esc(sotto)}</span>
     </button></li>`;
 }
@@ -489,7 +488,7 @@ function disegnaScheda() {
     <div class="contenuto">
       ${rimasti ? `<p class="coda">Ancora ${rimasti} da confermare dopo questo</p>` : ''}
       <div class="nome-civico">
-        <label class="campo"><span>Cognome o civico</span><input id="s-nome" value="${esc(bozza.identificativo)}" autocomplete="off"></label>
+        <label class="campo"><span>Cognome</span><input id="s-nome" value="${soloCivico(bozza) ? '' : esc(bozza.identificativo)}" autocomplete="off"></label>
         <label class="campo"><span>Civico</span><input id="s-civico" value="${esc(bozza.civico ?? '')}" autocomplete="off"></label>
       </div>
       <div class="esiti">
@@ -536,6 +535,8 @@ function salvaCampiTesto() {
   bozza.note = $('#s-note')?.value.trim() ?? bozza.note;
   bozza.telefono = ($('#s-tel')?.value ?? bozza.telefono ?? '').replace(/[^\d+]/g, '') || null;
   bozza.identificativo = $('#s-nome')?.value.trim() ?? bozza.identificativo;
+  // contatto segnato solo col civico: il cognome si vede vuoto; lasciato vuoto resta "Civico N" dentro l'app
+  if (!bozza.identificativo && soloCivico(bozzaPrima)) bozza.identificativo = bozzaPrima.identificativo;
   // civico corretto a mano (Dani 02/12); "Civico 14" scritto nel nome vale anche come civico
   const nomeCambiato = bozza.identificativo !== bozzaPrima?.identificativo;
   const civicoScritto = $('#s-civico') ? $('#s-civico').value : bozza.civico;
@@ -803,7 +804,7 @@ function modificaCondominio(id) {
   d.innerHTML = `
     <form method="dialog">
       <p class="via-nome" style="margin:0 4px 8px">Condominio civico ${esc(p.civico ?? '?')}</p>
-      <p class="nota">${esc([p.via, p.comune].filter(Boolean).join(', ') || 'Via non detta')} · ${dentro.length} con esito</p>
+      <p class="nota">${esc([p.via, p.comune].filter(Boolean).join(', ') || 'Via non detta')} · ${testoRiepilogoCondominio(riepilogoCondominio(p, stato.contatti))}</p>
       <label class="campo"><span>Campanelli suonati davvero</span><input name="campanelli" inputmode="numeric" value="${esc(p.campanelli ?? '')}"></label>
       <div style="display:flex;gap:8px;margin-top:8px">
         <button value="salva" class="conferma" style="flex:2">Salva</button>
