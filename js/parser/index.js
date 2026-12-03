@@ -14,14 +14,14 @@ const R = (src, flags = 'iu') => new RegExp(src.replace(/\\b/g, WB), flags);
 const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessat[aoie]\\b|\\bnon\\s+(?:gli|le)\\s+interessa\\b|\\bnon\\s+vuol(?:e|ono)\\b|\\bnon\\s+vogliono\\b");
 const RE_APP = R('\\bappuntament[oi]\\b|\\bfissat[oa]\\s+(?:per|il|alle|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|domani|oggi)\\b');
 const RE_RIP = R('\\b(?:ri)?passare\\b|\\bripass(?:o|a|i)\\b|\\b(?:ri)?tornare\\b|\\brichiamare\\b|\\brisentir(?:ci|si)\\b');
-// "asiente": la tastiera ha sentito male "assente" (Dani 01/12)
-const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
+// "asiente": la tastiera ha sentito male "assente" (Dani 01/12); "asse"/"assen": parola tagliata (Dani 02/12)
+const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
 
 // parole che chiudono il cognome ("Mitev marito ha detto..." -> "Mitev")
 const STOP = new Set(['marito', 'moglie', 'figlio', 'figlia', 'figli', 'signora', 'signore', 'signor', 'sig',
   'mamma', 'papà', 'nonna', 'nonno', "c'era", "c'è", 'ha', 'hanno', 'dice', 'dicono', 'detto', 'era',
   'erano', 'solo', 'non', 'cliente', 'già', 'gia', 'però', 'pero', 'anche', 'oggi', 'domani',
-  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'ripassare', 'passare']);
+  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'ripassare', 'passare']);
 // "da fissare": Dani non ha ancora deciso il giorno, anche se ne nomina uno (Dani 01/12)
 const RE_DA_FISSARE = R('\\bda\\s+(?:fissare|definire|decidere|concordare|confermare)\\b');
 // parole che fanno pensare a un esito detto male: se ci sono, niente "assente" sottinteso
@@ -39,7 +39,8 @@ const RE_TEL_PRE = R('(?:\\b(?:al|il|col|con il)\\s+)?\\b(?:numero|cellulare|cel
 // ---------- date ----------
 const GIORNO_ALT = 'lunedì|lunedi|martedì|martedi|mercoledì|mercoledi|giovedì|giovedi|venerdì|venerdi|sabato|domenica';
 const MESE_ALT = MESI.join('|');
-const RE_REL = R('\\b(dopodomani|domani mattina|domani pomeriggio|domani sera|domani|oggi pomeriggio|oggi|stamattina|stamani|stasera|stanotte)\\b');
+// "domattina" = domani mattina (Dani 02/12); "più tardi" = oggi (Dani 03/12)
+const RE_REL = R('\\b(dopodomani|domattina|più\\s+tardi|piu\\s+tardi|domani mattina|domani pomeriggio|domani sera|domani|oggi pomeriggio|oggi|stamattina|stamani|stasera|stanotte)\\b');
 const RE_GIORNO = R(`\\b(${GIORNO_ALT})(?:\\s+prossim[oa])?\\b`);
 const RE_DATA_GM = R(`\\b(\\d{1,2})\\s+(${MESE_ALT})\\b`);
 const RE_DATA_MG = R(`\\b(${MESE_ALT})\\s+(\\d{1,2})\\b(?!\\s*[:.]\\s*\\d)`);
@@ -47,7 +48,7 @@ const RE_DATA_NUM = R('\\b(\\d{1,2})\\s*/\\s*(\\d{1,2})(?:\\s*/\\s*(\\d{2,4}))?\
 const RE_VAGA = R('\\b(la\\s+settimana\\s+prossima|settimana\\s+prossima|la\\s+prossima\\s+settimana|prossima\\s+settimana|il\\s+mese\\s+prossimo|mese\\s+prossimo|fine\\s+mese|più\\s+avanti|in\\s+settimana)\\b');
 const RE_TRA = R('\\b(?:tra|fra)\\s+(un|una|uno|due|tre|quattro|\\d+)\\s+(giorn[oi]|settiman[ae])\\b');
 const RE_ORA = R('\\b(alle|ore|per\\s+le|verso\\s+le|dopo\\s+le|prima\\s+delle|dalle|dopo\\s+delle)\\s+(?:ore\\s+)?(\\d{1,2})(?:\\s*(?::|\\.|\\s+e)\\s*(\\d{2}|mezza|mezzo|un\\s+quarto|quarto)|\\s*:\\s*(\\d{2})|\\s+(\\d{2})(?!\\s*\\d))?\\b');
-const RE_PARTE = R('\\b(mattina|mattino|stamattina|pomeriggio|sera|stasera)\\b');
+const RE_PARTE = R('\\b(domattina|mattina|mattino|stamattina|pomeriggio|sera|stasera)\\b');
 const RE_RICHIAMO = R('\\brichiamar(?:e|lo|la|li|le)?\\s+(il\\s+giorno\\s+prima|(?:(un|una|uno|due|tre|quattro|\\d+)\\s+(giorn[oi]|settiman[ae])\\s+prima))\\b');
 
 const NUM = { un: 1, una: 1, uno: 1, due: 2, tre: 3, quattro: 4 };
@@ -154,7 +155,7 @@ function risolviDataOra(body, now, esito) {
   } else if (rel) {
     const k = rel[1].toLowerCase();
     if (k.startsWith('dopodomani')) data = addDays(oggi, 2);
-    else if (k.startsWith('domani')) data = addDays(oggi, 1);
+    else if (k.startsWith('domani') || k === 'domattina') data = addDays(oggi, 1);
     else data = oggi;
     fonte = 'relativa';
     spans.push([rel.index, rel.index + rel[0].length]);
@@ -418,12 +419,16 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
   const items = [];
 
   for (let frase of dividi(norm)) {
+    // il testo detto resta salvato com'è; "Allora" all'inizio è un intercalare, non un cognome (Dani 03/12)
+    const fraseDetta = frase;
+    frase = frase.replace(R('^\\s*allora\\b[\\s,.;:]*'), '');
+    if (!frase.trim()) continue;
     const ad = frase.match(R('^\\b(?:adesso|ora|siamo)\\b\\s*'));
     if (ad) {
       const p = parsePosizioneAdesso(frase.slice(ad[0].length), corrente);
       corrente = p.ctx;
       delete p.ctx;
-      items.push({ ...p, testoOriginale: frase });
+      items.push({ ...p, testoOriginale: fraseDetta });
       continue;
     }
 
@@ -432,14 +437,14 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
     const condo = trovaCondominio(frase, corrente);
     if (condo) {
       corrente = { ...corrente, civico: condo.civico, condominio: { civico: condo.civico, campanelli: condo.campanelli } };
-      items.push({ tipo: 'posizione', sottotipo: 'condominio', comune: corrente.comune, via: corrente.via, ...condo, testoOriginale: frase });
+      items.push({ tipo: 'posizione', sottotipo: 'condominio', comune: corrente.comune, via: corrente.via, ...condo, testoOriginale: fraseDetta });
       continue;
     }
 
     // "Rossi civico 12 assente", "Rossi, al civico 12, assente", "Rossi assente civico 12" (Dani 30/11):
     // "civico N" non fa mai parte del cognome → la frase diventa "civico 12 Rossi assente"
     // e il numero va nel civico, come quando Dani lo dice per primo.
-    const testoOriginale = frase;
+    const testoOriginale = fraseDetta;
     if (!RE_CIVICO.test(frase) && !RE_INTERNO.test(frase)) {
       const dentro = frase.match(RE_CIVICO_IN_MEZZO);
       if (dentro && frase.slice(0, dentro.index).replace(/[.,;\s]/g, '')) {

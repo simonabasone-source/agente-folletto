@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.7',
+    righe: [
+      'Ora capisco "domattina" (domani) e "più tardi" (oggi) per i ripassi.',
+      '"Asse" tagliato vale assente; "Allora" all\'inizio della frase non diventa più un cognome.',
+    ],
+  },
+  {
     versione: '1.9.6',
     righe: [
       'La riga del condominio ora conta giusto: assenti, non interessati, appuntamenti e ripassi.',

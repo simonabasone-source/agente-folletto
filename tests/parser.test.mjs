@@ -398,3 +398,50 @@ test('«Mitser miceva assente»: la correzione imparata diventa «Mitsev Miceva�
   assert.equal(c.identificativo, 'Mitsev Miceva');
   assert.equal(c.esito, 'assente');
 });
+
+// ---------- Frasi di Dani del 02/12 e 03/12 (parte 3 di 3) ----------
+
+test('«Civico 2 asse»: "asse" è assente tagliato, non un cognome (Dani 02/12)', () => {
+  const c = analizza('Civico 2 asse', { now: new Date(2026, 11, 2, 11, 50), ctx: ctxDani }).items[0];
+  assert.equal(c.identificativo, 'Civico 2');
+  assert.equal(c.civico, '2');
+  assert.equal(c.esito, 'assente');
+  assert.equal(c.daConfermare, false);
+  // "assen" tagliato allo stesso modo; un cognome che comincia con "Asse" resta intero
+  assert.deepEqual([uno('Rossi assen').identificativo, uno('Rossi assen').esito], ['Rossi', 'assente']);
+  assert.equal(uno('Asserini assente').identificativo, 'Asserini');
+});
+
+test('«Civico 45 ripassare domattina…»: "domattina" = domani, senza ora (Dani 02/12)', () => {
+  const c = analizza('Civico 45 ripassare domattina marito stra gentile diamogli da colpa al massimo che tanto lui ci sta non clienti',
+    { now: new Date(2026, 11, 2, 16, 31), ctx: ctxDani }).items[0];
+  assert.equal(c.esito, 'ripassare');
+  assert.equal(c.data, '2026-12-03');
+  assert.equal(c.ora, null);
+  assert.equal(c.daFissare, false);
+  assert.ok(!/domattina/i.test(c.note), c.note);
+  assert.match(c.note, /marito stra gentile/);
+});
+
+test('«Barabaschi ripassare più tardi…»: "più tardi" = oggi, senza ora (Dani 03/12)', () => {
+  const c = analizza("Barabaschi ripassare più tardi quando c'è anche la mamma", { now: new Date(2026, 11, 3, 10, 50), ctx: ctxDani }).items[0];
+  assert.equal(c.identificativo, 'Barabaschi');
+  assert.equal(c.esito, 'ripassare');
+  assert.equal(c.data, '2026-12-03');
+  assert.equal(c.ora, null);
+  assert.equal(c.daFissare, false);
+  assert.match(c.note, /quando c'è anche la mamma/);
+});
+
+test('«Allora civico 6A ripassare…»: "Allora" è un intercalare, non il cognome (Dani 03/12)', () => {
+  const c = analizza('Allora civico 6A ripassare e parlato con la figlia', { now: new Date(2026, 11, 3, 11, 53), ctx: ctxDani }).items[0];
+  assert.equal(c.identificativo, 'Civico 6A');
+  assert.equal(c.civico, '6A');
+  assert.equal(c.esito, 'ripassare');
+  assert.match(c.note, /parlato con la figlia/);
+  assert.equal(c.testoOriginale, 'Allora civico 6A ripassare e parlato con la figlia'); // il testo detto resta com'è
+  assert.equal(uno('Allora Rossi assente').identificativo, 'Rossi');
+  const r = analizza('Allora, adesso via Roma', { now, ctx: {} });
+  assert.deepEqual(r.items.map((i) => i.tipo), ['posizione']);
+  assert.equal(r.ctx.via, 'Via Roma');
+});
