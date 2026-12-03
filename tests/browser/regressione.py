@@ -244,8 +244,10 @@ async def main():
         punto = await pg.evaluate("""(() => { const b = [...document.querySelectorAll('#lista-oggi button[data-id]')]
             .find(b => { const r = b.getBoundingClientRect(); return r.height > 0 && r.top > 250 && r.bottom < innerHeight - 150; });
             const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()""")
+        sotto_dito = await pg.evaluate(f"(document.elementFromPoint({punto[0]}, {punto[1]})?.closest('button, summary, #toast, #nav')?.outerHTML ?? 'niente').slice(0, 200)")
         await pg.mouse.click(punto[0], punto[1]); await pg.wait_for_timeout(250)
-        await pg.click('#scheda .esiti button[data-esito=non_interessato]')
+        verifica('toccando la riga si apre la scheda', await pg.is_visible('#s-conferma'), (punto, info, sotto_dito))
+        await pg.click('#scheda .esiti button[data-esito=non_interessato]', timeout=3000)
         await pg.click('#s-conferma'); await pg.wait_for_timeout(300)
         dopo_scroll = await pg.evaluate('window.scrollY')
         verifica('dopo Conferma resta nello stesso punto della lista', prima_scroll > 300 and abs(dopo_scroll - prima_scroll) < 40, (prima_scroll, dopo_scroll, info))
