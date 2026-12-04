@@ -11,17 +11,18 @@ const WB = '(?:(?<![\\p{L}\\d])(?=[\\p{L}\\d])|(?<=[\\p{L}\\d])(?![\\p{L}\\d]))'
 const R = (src, flags = 'iu') => new RegExp(src.replace(/\\b/g, WB), flags);
 
 // ---------- esiti ----------
-const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessat[aoie]\\b|\\bnon\\s+(?:gli|le)\\s+interessa\\b|\\bnon\\s+vuol(?:e|ono)\\b|\\bnon\\s+vogliono\\b");
+// "non interessante": la tastiera ha sentito male "non interessato" (Dani 04/12)
+const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessa(?:t[aoie]|nt[ei])\\b|\\bnon\\s+(?:gli|le)\\s+interessa\\b|\\bnon\\s+vuol(?:e|ono)\\b|\\bnon\\s+vogliono\\b");
 const RE_APP = R('\\bappuntament[oi]\\b|\\bfissat[oa]\\s+(?:per|il|alle|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|domani|oggi)\\b');
 const RE_RIP = R('\\b(?:ri)?passare\\b|\\bripass(?:o|a|i)\\b|\\b(?:ri)?tornare\\b|\\brichiamare\\b|\\brisentir(?:ci|si)\\b');
 // "asiente": la tastiera ha sentito male "assente" (Dani 01/12); "asse"/"assen": parola tagliata (Dani 02/12)
-const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
+const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\bassenz[ae]\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
 
 // parole che chiudono il cognome ("Mitev marito ha detto..." -> "Mitev")
 const STOP = new Set(['marito', 'moglie', 'figlio', 'figlia', 'figli', 'signora', 'signore', 'signor', 'sig',
   'mamma', 'papà', 'nonna', 'nonno', "c'era", "c'è", 'ha', 'hanno', 'dice', 'dicono', 'detto', 'era',
   'erano', 'solo', 'non', 'cliente', 'già', 'gia', 'però', 'pero', 'anche', 'oggi', 'domani',
-  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'ripassare', 'passare']);
+  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'assenza', 'assenze', 'ripassare', 'passare']);
 // "da fissare": Dani non ha ancora deciso il giorno, anche se ne nomina uno (Dani 01/12)
 const RE_DA_FISSARE = R('\\bda\\s+(?:fissare|definire|decidere|concordare|confermare)\\b');
 // parole che fanno pensare a un esito detto male: se ci sono, niente "assente" sottinteso
@@ -275,7 +276,7 @@ function parseContatto(testoIntero, idPrefisso, ctx, now) {
     inizioBody = idPrefisso.lunghezza;
   } else {
     const fine = trovaIdentificativo(testoIntero, match ? match.index : -1);
-    identificativo = capitalizza(testoIntero.slice(0, fine).trim());
+    identificativo = capitalizza(testoIntero.slice(0, fine).trim().replace(/\s+e$/i, ''));
     inizioBody = fine;
     // niente più avviso "cognome spezzato?": Dani preferisce i cognomi in più parti senza conferma
     // e corregge da solo quelli che servono (27/11)
@@ -423,6 +424,8 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
     const fraseDetta = frase;
     frase = frase.replace(R('^\\s*allora\\b[\\s,.;:]*'), '');
     if (!frase.trim()) continue;
+    // "Tipico 1 …": la tastiera ha sentito "tipico" invece di "civico" (Dani 04/12)
+    frase = frase.replace(R('^\\s*tipico(?=\\s+\\d)'), 'civico');
     const ad = frase.match(R('^\\b(?:adesso|ora|siamo)\\b\\s*'));
     if (ad) {
       const p = parsePosizioneAdesso(frase.slice(ad[0].length), corrente);

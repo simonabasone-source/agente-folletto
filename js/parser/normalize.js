@@ -24,6 +24,8 @@ export function applicaCorrezioni(testo, correzioni = []) {
   const ordinate = [...correzioni].sort((a, b) => b.da.length - a.da.length);
   for (const { da, a } of ordinate) {
     if (!da || !a) continue;
+    // una correzione verso un civico ("Civico 3") non è un cognome: non si applica (Dani 04/12)
+    if (/^(?:civico|interno|scala|piano)\b|^\d/i.test(a.trim())) continue;
     const re = new RegExp(`(^|[^\\p{L}])${escapeRe(da)}(?=$|[^\\p{L}])`, 'giu');
     out = out.replace(re, (m, pre) => pre + a);
   }

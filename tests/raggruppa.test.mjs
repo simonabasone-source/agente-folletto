@@ -48,11 +48,11 @@ test('ultimo campanello in alto; ogni condominio resta un blocco con i suoi cogn
 
 import { giorniRecenti } from '../js/raggruppa.js';
 
-test('giorni precedenti (Dani 28/11): oggi per primo, poi i giorni lavorati dal più recente, al massimo 7', () => {
+test('giorni precedenti (Dani 28/11, 04/12): oggi per primo, poi gli ultimi 7 giorni lavorati dal più recente', () => {
   const giorni = ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27'];
   const contatti = giorni.map((g) => ({ giorno: g }));
   const r = giorniRecenti(contatti, [{ giorno: '2026-11-27' }], '2026-11-28');
-  assert.deepEqual(r, ['2026-11-28', '2026-11-27', '2026-11-26', '2026-11-25', '2026-11-24', '2026-11-23', '2026-11-21']);
+  assert.deepEqual(r, ['2026-11-28', '2026-11-27', '2026-11-26', '2026-11-25', '2026-11-24', '2026-11-23', '2026-11-21', '2026-11-20']);
 });
 
 test('giorni precedenti: la domenica senza lavoro non occupa posto; conta anche un giorno con soli condomini', () => {
@@ -62,4 +62,19 @@ test('giorni precedenti: la domenica senza lavoro non occupa posto; conta anche 
 
 test('giorni precedenti: nessun dato vecchio → solo oggi (niente tasti)', () => {
   assert.deepEqual(giorniRecenti([{ giorno: '2026-11-28' }], [], '2026-11-28'), ['2026-11-28']);
+});
+
+import { appuntamentiDelGiorno } from '../js/agenda.js';
+
+test('appuntamenti del giorno (Dani 04/12): quelli fissati per quel giorno, dettati in qualunque giorno, in ordine di ora', () => {
+  const contatti = [
+    { id: 'a', giorno: '2026-11-30', esito: 'appuntamento', data: '2026-12-03', ora: '17:00' },
+    { id: 'b', giorno: '2026-12-03', esito: 'ripassare', data: '2026-12-03', ora: '10:00' },
+    { id: 'c', giorno: '2026-12-01', esito: 'ripassare', data: '2026-12-03', ora: null },
+    { id: 'd', giorno: '2026-12-01', esito: 'appuntamento', data: '2026-12-03', ora: null, daFissare: true },
+    { id: 'e', giorno: '2026-12-03', esito: 'assente', data: null },
+    { id: 'f', giorno: '2026-12-01', esito: 'appuntamento', data: '2026-12-04', ora: '09:00' },
+  ];
+  assert.deepEqual(appuntamentiDelGiorno(contatti, '2026-12-03').map((c) => c.id), ['b', 'a', 'c']);
+  assert.deepEqual(appuntamentiDelGiorno(contatti, '2026-12-05'), []);
 });

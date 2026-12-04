@@ -70,7 +70,8 @@ export function raggruppaPerVia(contatti, condomini = []) {
  * lavorato (non i giorni di calendario: domeniche e giorni liberi non occupano posto), dal più recente.
  * I dati non vengono mai cancellati: qui si sceglie solo cosa mostrare.
  */
-export function giorniRecenti(contatti, posizioni, oggi, quanti = 7) {
+// Dani 04/12: lavora spesso 7 giorni su 7 → Oggi + gli ultimi 7 giorni lavorati (prima 6)
+export function giorniRecenti(contatti, posizioni, oggi, quanti = 8) {
   const giorni = new Set();
   for (const x of [...contatti, ...posizioni]) if (x.giorno && x.giorno < oggi) giorni.add(x.giorno);
   return [oggi, ...[...giorni].sort().reverse().slice(0, quanti - 1)];
