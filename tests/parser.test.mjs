@@ -445,3 +445,36 @@ test('«Allora civico 6A ripassare…»: "Allora" è un intercalare, non il cogn
   assert.deepEqual(r.items.map((i) => i.tipo), ['posizione']);
   assert.equal(r.ctx.via, 'Via Roma');
 });
+
+// ---------- Frasi di Dani del 04/12 ----------
+
+test('«Civico 4 assenza»: "assenza" è assente, non un cognome (Dani 04/12)', () => {
+  const c = analizza('Civico 4 assenza', { now: new Date(2026, 11, 4, 10, 19), ctx: ctxDani }).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito, c.daConfermare], ['Civico 4', '4', 'assente', false]);
+});
+
+test('«Serroni Sartori e assente»: la "e" prima dell\'esito non fa parte del cognome (Dani 04/12)', () => {
+  const c = analizza('Serroni Sartori e assente', { now: new Date(2026, 11, 4, 10, 31), ctx: ctxDani }).items[0];
+  assert.deepEqual([c.identificativo, c.esito], ['Serroni Sartori', 'assente']);
+  assert.equal(uno('Rossi e Bianchi assenti').identificativo, 'Rossi E Bianchi'); // due cognomi restano due cognomi
+});
+
+test('«Tipico 1 covini cappato»: "tipico" è "civico" sentito male, e senza esito vale assente (Dani 04/12)', () => {
+  const c = analizza('Tipico 1 covini cappato', { now: new Date(2026, 11, 4, 12, 37), ctx: ctxDani }).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito, c.daConfermare], ['Covini Cappato', '1', 'assente', false]);
+  assert.equal(c.testoOriginale, 'Tipico 1 covini cappato');
+});
+
+test('«Civico 16 sulla via principale non interessante»: "non interessante" = non interessato (Dani 04/12)', () => {
+  const c = analizza('Civico 16 sulla via principale non interessante', { now: new Date(2026, 11, 4, 16, 54), ctx: ctxDani }).items[0];
+  assert.deepEqual([c.civico, c.esito, c.daConfermare], ['16', 'non_interessato', false]);
+  assert.ok(!/interessant/.test(c.note), c.note);
+});
+
+test('«Civico 3 barone de Bartolo Non interessato»: una correzione verso "Civico 3" non cancella il cognome (Dani 04/12)', () => {
+  const correzioni = [{ da: 'barone de bartolo', a: 'Civico 3' }, { da: 'killie nessi', a: 'Achilli Nesci' }];
+  const c = analizza('Civico 3 barone de Bartolo Non interessato', { now: new Date(2026, 11, 4, 10, 28), ctx: ctxDani, correzioni }).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Barone De Bartolo', '3', 'non_interessato']);
+  // le correzioni da cognome a cognome continuano a funzionare
+  assert.equal(analizza('Killie Nessi assente', { now, ctx: ctxDani, correzioni }).items[0].identificativo, 'Achilli Nesci');
+});

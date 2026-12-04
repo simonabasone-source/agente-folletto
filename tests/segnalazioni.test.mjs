@@ -66,3 +66,13 @@ test('poche frasi: una parte sola, uguale al messaggio di sempre', () => {
   assert.equal(pp.length, 1);
   assert.equal(pp[0].testo, messaggio(lista));
 });
+
+// Dani 04/12: «Civico 26f assente» corretto in Civico 26D è una correzione del civico, non un errore del parser
+test('contatto solo civico: cambiare la lettera del civico non è un cognome sbagliato', () => {
+  const l = istantanea({ identificativo: 'Civico 26F', esito: 'assente' });
+  assert.deepEqual(differenze(l, { identificativo: 'Civico 26D', esito: 'assente' }), []);
+  assert.deepEqual(differenze(l, { identificativo: 'Civico 26D', esito: 'non_interessato' }), []);
+  // da civico a cognome, o da cognome a civico, resta una correzione del cognome
+  assert.deepEqual(differenze(l, { identificativo: 'Rossi', esito: 'assente' }), ['cognome']);
+  assert.deepEqual(differenze(istantanea({ identificativo: 'Rossi', esito: 'assente' }), { identificativo: 'Civico 3', esito: 'assente' }), ['cognome']);
+});

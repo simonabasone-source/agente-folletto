@@ -5,6 +5,14 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.9',
+    righe: [
+      'Ora capisco "assenza", "non interessante" e "Tipico 1" (= Civico 1); la "e" prima di assente non finisce nel cognome.',
+      'Se correggi un cognome in "Civico 3", l\'app non lo ricorda più come correzione: il cognome non sparisce la volta dopo.',
+      'Cambiare solo la lettera del civico non finisce più tra le frasi da mandare a Simona.',
+    ],
+  },
+  {
     versione: '1.9.8',
     righe: [
       'Sotto ogni via vedi quanti assenti, non interessati, appuntamenti e ripassi, come nei condomini.',

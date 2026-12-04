@@ -10,7 +10,7 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.8 (Step 1)';
+const VERSIONE_APP = '1.9.9 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -576,7 +576,9 @@ async function conferma() {
   // impara la correzione del cognome ("Con tardi" -> "Contardi")
   const letto = (bozza.identificativoLetto ?? '').trim();
   const nuovo = bozza.identificativo.trim();
-  if (letto && nuovo && letto.toLowerCase() !== nuovo.toLowerCase() && !/^(civico|interno|scala|piano)\b/i.test(letto)) {
+  // si impara solo da cognome a cognome: mai verso un civico ("Civico 3"), che poi sostituirebbe il cognome (Dani 04/12)
+  const etichettaCivico = /^(civico|interno|scala|piano)\b|^\d/i;
+  if (letto && nuovo && letto.toLowerCase() !== nuovo.toLowerCase() && !etichettaCivico.test(letto) && !etichettaCivico.test(nuovo)) {
     const corr = { da: letto.toLowerCase(), a: nuovo };
     await db.metti('correzioni', corr);
     stato.correzioni = [...stato.correzioni.filter((c) => c.da !== corr.da), corr];
