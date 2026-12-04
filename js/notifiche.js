@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.8',
+    righe: [
+      'Sotto ogni via vedi quanti assenti, non interessati, appuntamenti e ripassi, come nei condomini.',
+      'Nei citofoni della via ora contano anche i campanelli dei condomini.',
+    ],
+  },
+  {
     versione: '1.9.7',
     righe: [
       'Ora capisco "domattina" (domani) e "più tardi" (oggi) per i ripassi.',

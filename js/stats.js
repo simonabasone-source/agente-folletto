@@ -52,3 +52,25 @@ export function testoRiepilogoCondominio(r) {
   if (r.ripassi) parti.push(`${r.ripassi} da ripassare`);
   return parti.join(' · ') || 'nessun campanello';
 }
+
+// Riepilogo di una via per esito (Dani 04/12: "la stessa visualizzazione dei condomini nelle vie").
+// Campanelli = case singole + tutti i campanelli dei condomini (anche quelli senza esito dettato),
+// così i numeri si sommano come nella riga del condominio. Un contatto senza esito ancora da
+// confermare, fuori dai condomini, non conta in nessun esito (lo segnala il pallino della via).
+export function riepilogoVia(contatti, condomini = []) {
+  const ids = new Set(condomini.map((p) => p.id));
+  const r = { tot: 0, assenti: 0, nonInteressati: 0, appuntamenti: 0, ripassi: 0 };
+  for (const c of contatti) {
+    if (c.condominioId && ids.has(c.condominioId)) continue;
+    r.tot++;
+    if (c.esito === 'assente') r.assenti++;
+    else if (c.esito === 'non_interessato') r.nonInteressati++;
+    else if (c.esito === 'appuntamento') r.appuntamenti++;
+    else if (c.esito === 'ripassare') r.ripassi++;
+  }
+  for (const p of condomini) {
+    const q = riepilogoCondominio(p, contatti);
+    for (const k of Object.keys(r)) r[k] += q[k];
+  }
+  return r;
+}

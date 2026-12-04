@@ -140,6 +140,16 @@ async def main():
         riepilogo = await pg.locator('#lista-oggi button[data-condo] .sotto').first.text_content()
         verifica('riga del condominio: 9 assenti · 1 non interessato (Dani 03/12)', riepilogo.startswith('9 assenti · 1 non interessato'), riepilogo)
 
+        print('Riepilogo della via per esito (Dani 04/12)')
+        roma = pg.locator('#lista-oggi details.via', has_text='Via Roma').first
+        sotto_roma = (await roma.locator('.via-sotto').text_content()).strip()
+        esiti_roma = (await roma.locator('.via-esiti').text_content()).strip()
+        verifica('Via Roma: 10 citofoni (anche i campanelli del condominio senza esito) · 1 condominio', sotto_roma.endswith('10 citofoni · 1 condominio'), sotto_roma)
+        verifica('Via Roma: 9 assenti · 1 non interessato, come la riga del condominio', esiti_roma == '9 assenti · 1 non interessato', esiti_roma)
+        altra = pg.locator('#lista-oggi details.via').nth(1)
+        esiti_altra = (await altra.locator('.via-esiti').text_content()).strip()
+        verifica('via delle case singole: assenti e appuntamenti contati', esiti_altra.startswith('1 assente · ') and 'appuntament' in esiti_altra, esiti_altra)
+
         print('Tendine per via')
         tendine = await pg.locator('#lista-oggi details.via').count()
         verifica('una tendina per via (2)', tendine == 2, tendine)
