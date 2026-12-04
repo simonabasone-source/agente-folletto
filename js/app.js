@@ -2,7 +2,7 @@
 import { analizza } from './parser/index.js';
 import { isoDate, isoTime, dataEstesa, dataBreve, addDays } from './parser/dates.js';
 import * as db from './db.js';
-import { statistiche, riepilogoCondominio, testoRiepilogoCondominio } from './stats.js';
+import { statistiche, riepilogoCondominio, testoRiepilogoCondominio, riepilogoVia } from './stats.js';
 import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno } from './agenda.js';
 import { istantanea, differenze, parti } from './segnalazioni.js';
 import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
@@ -10,7 +10,7 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.7 (Step 1)';
+const VERSIONE_APP = '1.9.8 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -236,11 +236,14 @@ function aggiornaGiro() {
     ? gruppi.map((g) => {
       const aperta = stato.tendine[g.chiave] ?? (g.chiave === qui);
       const n = g.conteggi;
-      const conti = [`${n.citofoni} citofoni`, g.condomini.length && `${g.condomini.length} condomini`, n.appuntamenti && `${n.appuntamenti} app.`, n.ripassi && `${n.ripassi} rip.`].filter(Boolean).join(' · ');
+      const rv = riepilogoVia(g.contatti, g.condomini);
+      const nc = g.condomini.length;
+      const conti = [`${rv.tot} citofoni`, nc && `${nc} ${nc === 1 ? 'condominio' : 'condomini'}`].filter(Boolean).join(' · ');
       return `<details class="via" data-chiave="${esc(g.chiave)}" ${aperta ? 'open' : ''}>
         <summary>
           <span class="via-nome">${esc(g.via || 'Via non detta')}${n.daConfermare ? ' <span class="badge b-null">' + n.daConfermare + '</span>' : ''}</span>
           <span class="via-sotto">${esc([g.comune, conti].filter(Boolean).join(' · '))}</span>
+          ${rv.tot ? `<span class="via-esiti">${esc(testoRiepilogoCondominio(rv))}</span>` : ''}
         </summary>
         <ul class="lista">${g.righe.map((r) => (r.tipo === 'condominio'
     ? rigaCondominio(r.posizione) + r.contatti.map((c) => rigaContatto(c, c.civico ?? '–', { senzaIndirizzo: true, nelCondominio: true })).join('')

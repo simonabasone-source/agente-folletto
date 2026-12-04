@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { statistiche, riepilogoCondominio, testoRiepilogoCondominio } from '../js/stats.js';
+import * as mod from '../js/stats.js';
 import { vociAgenda, daFissare, sovrapposizioni } from '../js/agenda.js';
 
 const G = '2026-11-26';
@@ -91,4 +92,24 @@ test('condominio: campanelli senza esito dettato + assenti segnati = assenti; al
   assert.equal(testoRiepilogoCondominio(r), '9 assenti · 1 non interessato · 1 appuntamento · 1 da ripassare');
   assert.equal(testoRiepilogoCondominio(riepilogoCondominio({ id: 'x', campanelli: 1 }, [])), '1 assente');
   assert.equal(testoRiepilogoCondominio(riepilogoCondominio({ id: 'x', campanelli: 0 }, [])), 'nessun campanello');
+});
+
+// Dani 04/12: nelle vie la stessa visualizzazione dei condomini (assenti, non interessati, ripassi, appuntamenti)
+test('riepilogo della via: case singole + condomini, i campanelli senza esito sono assenti', () => {
+  const { riepilogoVia } = mod;
+  const condomini = [{ id: 'p1', campanelli: 10 }];
+  const contatti = [
+    { id: 'a', esito: 'assente' },
+    { id: 'b', esito: 'non_interessato' },
+    { id: 'c', esito: 'appuntamento' },
+    { id: 'd', esito: 'ripassare' },
+    { id: 'e', esito: null }, // da confermare: non conta in nessun esito
+    { id: 'f', esito: 'non_interessato', condominioId: 'p1' },
+    { id: 'g', esito: 'assente', condominioId: 'p1' },
+    { id: 'h', esito: 'assente', condominioId: 'eliminato' }, // condominio eliminato → casa singola
+  ];
+  const r = riepilogoVia(contatti, condomini);
+  assert.deepEqual(r, { tot: 16, assenti: 11, nonInteressati: 2, appuntamenti: 1, ripassi: 1 });
+  assert.equal(mod.testoRiepilogoCondominio(r), '11 assenti · 2 non interessati · 1 appuntamento · 1 da ripassare');
+  assert.deepEqual(riepilogoVia([], []), { tot: 0, assenti: 0, nonInteressati: 0, appuntamenti: 0, ripassi: 0 });
 });
