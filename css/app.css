@@ -83,6 +83,7 @@ h2 { font-size: 1.1rem; margin: 20px 4px 8px; color: var(--grigio); text-transfo
 .b-null { background: var(--rosso); }
 .giorno-titolo { margin: 18px 4px 6px; font-weight: 700; text-transform: capitalize; }
 .giorno-titolo.oggi { color: var(--verde); }
+.giorno-titolo.sezione-giorno { text-transform: none; }
 .vuoto { color: var(--grigio); padding: 8px 4px; }
 
 /* navigazione */

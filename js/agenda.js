@@ -47,3 +47,11 @@ export function raggruppaPerGiorno(voci) {
   }
   return [...g.entries()];
 }
+
+// Appuntamenti e ripassi fissati per un giorno, in qualunque giorno siano stati dettati
+// (Dani 04/12: un appuntamento saltato giovedì lo cerca sotto "gio", non sotto il giorno in cui l'ha preso).
+export function appuntamentiDelGiorno(contatti, giorno) {
+  return contatti
+    .filter((c) => conData(c) && !c.daFissare && c.data === giorno)
+    .sort((a, b) => (a.ora ?? '99:99').localeCompare(b.ora ?? '99:99'));
+}

@@ -430,6 +430,8 @@ async def main():
             st.contatti.push({ ...base, id: 'ieri-1', giorno: giorno(1), creato: d(1) + 'T09:00:00.000Z', civico: '5', identificativo: 'Ieriassente', testoOriginale: 'Civico 5 Ieriassente assente' });
             st.contatti.push({ ...base, id: 'ieri-2', giorno: giorno(1), creato: d(1) + 'T09:05:00.000Z', civico: '7', identificativo: 'Ieriappunt', esito: 'non_interessato', testoOriginale: 'x' });
             st.contatti.push({ ...base, id: 'vecchio', giorno: giorno(3), creato: d(3) + 'T09:00:00.000Z', civico: '9', identificativo: 'Treggiorni', testoOriginale: 'x' });
+            // Dani 04/12: appuntamento preso 3 giorni fa per ieri, poi saltato
+            st.contatti.push({ ...base, id: 'saltato', giorno: giorno(3), creato: d(3) + 'T09:10:00.000Z', civico: '11', identificativo: 'Saltato', esito: 'appuntamento', data: giorno(1), ora: '17:00', testoOriginale: 'x' });
         })()""")
         await pg.click('#nav button[data-vista=agenda]'); await pg.wait_for_timeout(100)
         await pg.click('#nav button[data-vista=giro]'); await pg.wait_for_timeout(200)
@@ -440,6 +442,12 @@ async def main():
         lista = await pg.text_content('#lista-oggi')
         verifica('tocco su Ieri: la lista mostra i citofoni di ieri', 'Ieriassente' in lista and 'Ieriappunt' in lista and 'Treggiorni' not in lista, lista[:200])
         verifica('il titolo dice Ieri', (await pg.text_content('#titolo-lista')).startswith('Ieri'))
+        sez = await pg.text_content('#app-del-giorno') if await pg.locator('#app-del-giorno').count() else ''
+        verifica('Ieri: in cima l\'appuntamento fissato per ieri, preso 3 giorni fa (Dani 04/12)', '(1)' in sez and await pg.is_visible('#lista-oggi button[data-id="saltato"]'), sez)
+        await pg.click('#lista-oggi button[data-id="saltato"]'); await pg.wait_for_timeout(200)
+        verifica('l\'appuntamento saltato si apre e si può aggiornare', await pg.is_visible('#s-conferma'))
+        await pg.click('#s-dopo') if await pg.locator('#s-dopo').count() else await pg.keyboard.press('Escape')
+        await pg.wait_for_timeout(200)
         verifica('i numeri sono quelli di ieri (1 non interessato)', (await pg.inner_text('#contatori')).split('\n')[6] == '1', await pg.inner_text('#contatori'))
         await pg.click('#lista-oggi details.via:has(.via-nome:text-is("Via Ieri")) summary') if not await pg.is_visible('#lista-oggi button[data-id="ieri-1"]') else None
         await pg.click('#lista-oggi button[data-id="ieri-1"]'); await pg.wait_for_timeout(200)
@@ -448,6 +456,7 @@ async def main():
         verifica('dopo la correzione si resta su ieri', (await pg.text_content('#titolo-lista')).startswith('Ieri'))
         await pg.click('#giorni button:nth-child(3)'); await pg.wait_for_timeout(200)
         verifica('tre giorni fa: Treggiorni', 'Treggiorni' in await pg.text_content('#lista-oggi'))
+        verifica('tre giorni fa: nessuna sezione appuntamenti (l\'appuntamento era per ieri)', await pg.locator('#app-del-giorno').count() == 0)
         await detta(pg, 'Civico 50 Nuovodioggi assente')
         verifica('dettando si torna a oggi e il contatto è di oggi', (await pg.text_content('#titolo-lista')) == 'Oggi' and 'Nuovodioggi' in await pg.text_content('#lista-oggi'))
 

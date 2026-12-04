@@ -9,7 +9,7 @@ export const NOVITA = [
     righe: [
       'Ora capisco "assenza", "non interessante" e "Tipico 1" (= Civico 1); la "e" prima di assente non finisce nel cognome.',
       'Se correggi un cognome in "Civico 3", l\'app non lo ricorda più come correzione: il cognome non sparisce la volta dopo.',
-      'Sopra la lista ora vedi Oggi + gli ultimi 7 giorni di lavoro.',
+      'Sopra la lista ora vedi Oggi + gli ultimi 7 giorni. Toccando un giorno, in cima trovi gli appuntamenti e i ripassi fissati per quel giorno.',
     ],
   },
   {

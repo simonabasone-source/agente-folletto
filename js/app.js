@@ -3,7 +3,7 @@ import { analizza } from './parser/index.js';
 import { isoDate, isoTime, dataEstesa, dataBreve, addDays } from './parser/dates.js';
 import * as db from './db.js';
 import { statistiche, riepilogoCondominio, testoRiepilogoCondominio, riepilogoVia } from './stats.js';
-import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno } from './agenda.js';
+import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno, appuntamentiDelGiorno } from './agenda.js';
 import { istantanea, differenze, parti } from './segnalazioni.js';
 import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
@@ -232,7 +232,14 @@ function aggiornaGiro() {
   const condominiOggi = stato.posizioni.filter((p) => p.giorno === giorno && p.sottotipo === 'condominio');
   const gruppi = raggruppaPerVia(stato.contatti.filter((c) => c.giorno === giorno), condominiOggi);
   const qui = chiaveVia(stato.ctx.comune, stato.ctx.via);
-  $('#lista-oggi').innerHTML = gruppi.length
+  // giorno passato: in cima gli appuntamenti e i ripassi fissati per quel giorno (Dani 04/12)
+  const delGiorno = passato ? appuntamentiDelGiorno(stato.contatti, giorno) : [];
+  const sezioneApp = delGiorno.length
+    ? `<div class="giorno-titolo sezione-giorno" id="app-del-giorno">Appuntamenti e ripassi di questo giorno (${delGiorno.length})</div>
+       <ul class="lista">${delGiorno.map((c) => rigaContatto(c, c.ora ?? '—')).join('')}</ul>
+       <div class="giorno-titolo sezione-giorno">Citofoni di questo giorno</div>`
+    : '';
+  $('#lista-oggi').innerHTML = sezioneApp + (gruppi.length
     ? gruppi.map((g) => {
       const aperta = stato.tendine[g.chiave] ?? (g.chiave === qui);
       const n = g.conteggi;
@@ -250,7 +257,7 @@ function aggiornaGiro() {
     : rigaContatto(r.contatto, r.contatto.civico ?? '–', { senzaIndirizzo: true }))).join('')}</ul>
       </details>`;
     }).join('')
-    : `<p class="vuoto">${passato ? 'Nessun citofono in questo giorno.' : 'Ancora nessun citofono oggi.'}</p>`;
+    : `<p class="vuoto">${passato ? 'Nessun citofono in questo giorno.' : 'Ancora nessun citofono oggi.'}</p>`);
 }
 
 function rigaCondominio(p) {
