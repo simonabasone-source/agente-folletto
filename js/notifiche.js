@@ -5,6 +5,12 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.10',
+    righe: [
+      'Quando il telefono è senza rete, l\'app non segnala più un errore mentre cerca gli aggiornamenti: riprova da sola quando torna la rete.',
+    ],
+  },
+  {
     versione: '1.9.9',
     righe: [
       'Ora capisco "assenza", "non interessante" e "Tipico 1" (= Civico 1); la "e" prima di assente non finisce nel cognome.',

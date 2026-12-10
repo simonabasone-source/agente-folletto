@@ -537,6 +537,20 @@ async def main():
         verifica('il messaggio contiene la frase, l\'errore e la versione',
                  'Civico 50 Ferri assente' in testo and 'prova guasto salvataggio' in testo and 'prova errore imprevisto' in testo and 'versione' in testo, testo[:300])
         verifica('mandati: il tasto sparisce dal Menu', await pg.locator('#m-errori').count() == 0)
+
+        print('Controllo aggiornamenti senza rete (segnalazione di Dani 10/12)')
+        # sul giro il telefono perde la rete: il controllo della nuova versione fallisce.
+        # Non è un guasto dell'app: niente avviso rosso, niente errore da mandare a Simona.
+        await ctx.add_init_script("""
+          if (window.ServiceWorkerRegistration) ServiceWorkerRegistration.prototype.update = function () {
+            return Promise.reject(new TypeError("Failed to update a ServiceWorker: An unknown error occurred when fetching the script."));
+          };""")
+        prima = await pg.evaluate("window.__folletto.stato.errori.length")
+        await pg.reload(); await pg.wait_for_selector('#testo'); await pg.wait_for_timeout(800)
+        await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(300)
+        verifica('senza rete: il controllo aggiornamenti fallito non viene annotato come errore',
+                 await pg.evaluate("window.__folletto.stato.errori.length") == prima)
+        verifica('senza rete: nessun avviso rosso', await pg.locator('#toast.errore').count() == 0)
         await b.close()
     srv.shutdown()
 
