@@ -10,7 +10,7 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.9 (Step 1)';
+const VERSIONE_APP = '1.9.10 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -54,7 +54,8 @@ async function avvio() {
   if ('serviceWorker' in navigator) {
     const avevaVersione = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').then((reg) => {
-      reg.update();
+      // senza rete il controllo fallisce: non è un guasto, si riprova al prossimo giro (15 min o telefono ripreso in mano)
+      reg.update().catch(() => {});
       // controlla gli aggiornamenti ogni 15 minuti e ogni volta che Dani riprende in mano il telefono
       setInterval(() => reg.update().catch(() => {}), 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
