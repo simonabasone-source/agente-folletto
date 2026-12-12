@@ -551,6 +551,41 @@ async def main():
         verifica('senza rete: il controllo aggiornamenti fallito non viene annotato come errore',
                  await pg.evaluate("window.__folletto.stato.errori.length") == prima)
         verifica('senza rete: nessun avviso rosso', await pg.locator('#toast.errore').count() == 0)
+
+        print('Avviso sopra la tastiera (segnalazione di Dani 12/12)')
+        # nel browser di prova la tastiera non c'è: si simula riducendo la parte visibile dello schermo
+        ctx2 = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+        await ctx2.add_init_script("""(() => {
+          const vv = new EventTarget(); let kb = 0;
+          Object.defineProperties(vv, {
+            height: { get: () => window.innerHeight - kb }, width: { get: () => window.innerWidth },
+            offsetTop: { value: 0 }, offsetLeft: { value: 0 }, pageTop: { value: 0 }, pageLeft: { value: 0 }, scale: { value: 1 } });
+          Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+          window.__tastiera = (px) => { kb = px; vv.dispatchEvent(new Event('resize')); };
+        })();""")
+        pg2 = await ctx2.new_page()
+        pg2.on('pageerror', lambda e: errori.append(str(e)))
+        await pg2.goto(url); await pg2.wait_for_selector('#testo')
+        await detta(pg2, 'Adesso Stradella via Sicilia')
+        await pg2.fill('#testo', 'Civico 3 assente'); await pg2.click('#invia'); await pg2.wait_for_timeout(250)
+        senza = await pg2.evaluate("document.querySelector('#toast').style.bottom")
+        verifica('senza tastiera l\'avviso resta al solito posto, sopra i tasti in basso', senza == '', senza)
+        await pg2.evaluate("document.querySelector('#toast').hidden = true")
+        await pg2.evaluate('window.__tastiera(400)'); await pg2.wait_for_timeout(100)
+        await pg2.fill('#testo', 'Civico 3 non interessato'); await pg2.click('#invia'); await pg2.wait_for_timeout(250)
+        box = await pg2.locator('#toast').bounding_box()
+        testo_t = await pg2.inner_text('#toast') if await pg2.is_visible('#toast') else ''
+        verifica('con la tastiera aperta "Aggiornato" si vede sopra la tastiera', 'Aggiornato' in testo_t and box and box['y'] + box['height'] <= 850 - 400, f'{testo_t} {box}')
+        await pg2.wait_for_timeout(5000)
+        await pg2.evaluate('window.__tastiera(0)'); await pg2.wait_for_timeout(100)
+        box = await pg2.locator('#toast').bounding_box()
+        verifica('chiusa la tastiera l\'avviso torna in basso', box and box['y'] + box['height'] > 850 - 400, box)
+        await pg2.wait_for_timeout(4000)
+        verifica('chiusa la tastiera Annulla c\'è ancora (9 secondi dopo la dettatura)', await pg2.is_visible('#toast button'))
+        await pg2.click('#toast button'); await pg2.wait_for_timeout(250)
+        esito = await pg2.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Civico 3').esito")
+        verifica('Annulla dopo la tastiera chiusa: Civico 3 torna assente', esito == 'assente', esito)
+        await ctx2.close()
         await b.close()
     srv.shutdown()
 

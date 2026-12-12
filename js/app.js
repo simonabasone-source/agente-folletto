@@ -10,7 +10,7 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.10 (Step 1)';
+const VERSIONE_APP = '1.9.11 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -870,8 +870,43 @@ function toast(msg, annulla, etichetta = 'Annulla') {
   t.innerHTML = `<span>${esc(msg)}</span>${annulla ? `<button type="button">${esc(etichetta)}</button>` : ''}`;
   t.hidden = false;
   clearTimeout(timerToast);
+  t.dataset.annulla = annulla ? '1' : '';
   if (annulla) t.querySelector('button').addEventListener('click', async () => { t.hidden = true; await annulla(); });
-  timerToast = setTimeout(() => { t.hidden = true; }, annulla ? 7000 : 3500);
+  timerToast = setTimeout(() => { t.hidden = true; }, annulla ? 12000 : 3500);
+  posizionaToast();
+}
+
+// Con la tastiera aperta il fondo dello schermo è coperto: l'avviso va subito sopra la tastiera,
+// altrimenti Dani non lo vede e non fa in tempo ad annullare (segnalazione di Dani 12/12).
+// visualViewport = la parte di schermo che si vede davvero, senza la tastiera.
+const SOGLIA_TASTIERA = 100; // px coperti oltre i quali consideriamo la tastiera aperta
+function altezzaTastiera() {
+  const vv = window.visualViewport;
+  if (!vv) return 0;
+  const coperto = window.innerHeight - (vv.offsetTop + vv.height);
+  return coperto > SOGLIA_TASTIERA ? coperto : 0;
+}
+function posizionaToast() {
+  const t = $('#toast');
+  if (!t) return;
+  const kb = altezzaTastiera();
+  t.style.bottom = kb ? `${Math.round(kb) + 8}px` : '';
+}
+let tastieraAperta = false;
+function cambioSchermo() {
+  posizionaToast();
+  const aperta = altezzaTastiera() > 0;
+  // tastiera appena chiusa con un Annulla ancora sullo schermo: resta altri 10 secondi
+  const t = $('#toast');
+  if (tastieraAperta && !aperta && t && !t.hidden && t.dataset.annulla) {
+    clearTimeout(timerToast);
+    timerToast = setTimeout(() => { t.hidden = true; }, 10000);
+  }
+  tastieraAperta = aperta;
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', cambioSchermo);
+  window.visualViewport.addEventListener('scroll', cambioSchermo);
 }
 
 // ---------------------------------------------------------------- errori dell'app
@@ -884,6 +919,8 @@ function avvisoErrore(msg) {
   t.innerHTML = `<span>${esc(msg)}</span><button type="button">OK</button>`;
   t.hidden = false;
   t.querySelector('button').addEventListener('click', () => { t.hidden = true; t.classList.remove('errore'); $('#testo')?.focus(); });
+  t.dataset.annulla = '';
+  posizionaToast();
 }
 
 let ultimoAvviso = 0;
