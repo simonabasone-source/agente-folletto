@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.11',
+    righe: [
+      'Il messaggio "Salvato" / "Aggiornato" con il tasto Annulla ora compare sopra la tastiera, non più nascosto sotto.',
+      'Il tasto Annulla resta più a lungo: anche dopo aver chiuso la tastiera hai ancora 10 secondi.',
+    ],
+  },
+  {
     versione: '1.9.10',
     righe: [
       'Quando il telefono è senza rete, l\'app non segnala più un errore mentre cerca gli aggiornamenti: riprova da sola quando torna la rete.',
