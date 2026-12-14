@@ -5,6 +5,14 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.12',
+    righe: [
+      'Non serve più dire "civico": basta dire il numero per primo. Esempio: "14 Lettieri assente".',
+      'Se la tastiera scrive "vico", "tipico" o "civile" seguito da un numero, l\'app capisce che è il civico.',
+      'Funziona anche "Lettieri numero 14 assente".',
+    ],
+  },
+  {
     versione: '1.9.11',
     righe: [
       'Il messaggio "Salvato" / "Aggiornato" con il tasto Annulla ora compare sopra la tastiera, non più nascosto sotto.',
