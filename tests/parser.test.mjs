@@ -478,3 +478,30 @@ test('«Civico 3 barone de Bartolo Non interessato»: una correzione verso "Civi
   // le correzioni da cognome a cognome continuano a funzionare
   assert.equal(analizza('Killie Nessi assente', { now, ctx: ctxDani, correzioni }).items[0].identificativo, 'Achilli Nesci');
 });
+
+test('Civico sentito male con internet e rumore: "vico", "civile"… + numero = civico, anche in mezzo (Dani 14/12)', () => {
+  const o = { now: new Date(2026, 11, 14, 10, 0), ctx: ctxDani };
+  for (const [frase, cognome] of [['Vico 14 Lettieri assente', 'Lettieri'], ['Civile 14 Lettieri assente', 'Lettieri'],
+    ['Lettieri vico 14 assente', 'Lettieri'], ['Tipico 14 Lettieri', 'Lettieri']]) {
+    const c = analizza(frase, o).items[0];
+    assert.deepEqual([c.identificativo, c.civico, c.esito], [cognome, '14', 'assente'], frase);
+  }
+});
+
+test('Solo il numero all\'inizio = civico, senza dire "civico" (Dani 14/12)', () => {
+  const o = { now: new Date(2026, 11, 14, 10, 0), ctx: ctxDani };
+  let c = analizza('14 Lettieri assente', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Lettieri', '14', 'assente']);
+  c = analizza('14 assente', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Civico 14', '14', 'assente']);
+  c = analizza('14 Lettieri appuntamento venerdì alle 15', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Lettieri', '14', 'appuntamento']);
+});
+
+test('«Lettieri numero 14 assente»: "numero N" dopo il cognome va nel civico, ma un telefono resta telefono (Dani 14/12)', () => {
+  const o = { now: new Date(2026, 11, 14, 10, 0), ctx: ctxDani };
+  const c = analizza('Lettieri numero 14 assente', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Lettieri', '14', 'assente']);
+  const t = analizza('Rossi appuntamento domani alle 17 numero 333 1234567', o).items[0];
+  assert.deepEqual([t.identificativo, t.civico, t.esito], ['Rossi', null, 'appuntamento']);
+});

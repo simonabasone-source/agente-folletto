@@ -384,7 +384,11 @@ const RE_N_CAMPANELLI = R('\\b(\\d{1,3})\\s*(?:campanell[io]|appartament[io]|int
 const RE_CONDO_N = R('\\b(?:condominio|palazzina|palazzo)\\s+(?:(?:di|da|con)\\s+)?(\\d{1,3})\\b(?!\\s*[a-z]\\b)');
 const RE_CIVICO_OVUNQUE = R('\\b(?:civico|numero)\\s*(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b');
 // "civico N" in mezzo o in fondo alla frase (anche "al civico N"), con virgole e spazi intorno
-const RE_CIVICO_IN_MEZZO = R('[\\s,]*(?:\\b(?:al|del|il)\\s+)?\\bcivico\\s*(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b[\\s,]*', 'iu');
+// Anche "numero N" (Dani 14/12: «Lettieri numero 14 assente»), ma non se dopo il numero ne viene
+// un altro (un telefono dettato a gruppi: "numero 333 1234567").
+const RE_CIVICO_IN_MEZZO = R('[\\s,]*(?:\\b(?:al|del|il)\\s+)?\\b(?:civico|numero)\\s*(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b(?![\\s,]*\\d)[\\s,]*', 'iu');
+// Parole che la tastiera scrive al posto di "civico" quando non lo sente bene (seguite da un numero)
+const RE_CIVICO_SENTITO_MALE = R('\\b(?:tipico|tipici|vico|civici|civile|cibico|sivico|civic|civica)\\b(?=\\s+\\d)', 'giu');
 
 // Riconosce un condominio anche quando la frase non comincia con "Civico N condominio…".
 // Solo se nella frase non c'è un esito (altrimenti è un contatto).
@@ -424,8 +428,9 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
     const fraseDetta = frase;
     frase = frase.replace(R('^\\s*allora\\b[\\s,.;:]*'), '');
     if (!frase.trim()) continue;
-    // "Tipico 1 …": la tastiera ha sentito "tipico" invece di "civico" (Dani 04/12)
-    frase = frase.replace(R('^\\s*tipico(?=\\s+\\d)'), 'civico');
+    // "Tipico 1 …", "Vico 14 …": la tastiera ha sentito male "civico" (Dani 04/12 e 14/12: con
+    // internet e il rumore delle macchine). Se dopo c'è un numero, è il civico, in qualsiasi punto.
+    frase = frase.replace(RE_CIVICO_SENTITO_MALE, 'civico');
     const ad = frase.match(R('^\\b(?:adesso|ora|siamo)\\b\\s*'));
     if (ad) {
       const p = parsePosizioneAdesso(frase.slice(ad[0].length), corrente);
