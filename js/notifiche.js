@@ -5,6 +5,14 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.13',
+    righe: [
+      'Il numero detto per primo va nel civico anche quando la tastiera lo scrive in lettere: "Undici Rossi assente", "Sei assente".',
+      'Capisce anche "non interessa", "mai interessato" e "Il numero 7…".',
+      'Un\'ora detta senza "alle" ("appuntamento 17:30") viene salvata: se non dici il giorno, è oggi.',
+    ],
+  },
+  {
     versione: '1.9.12',
     righe: [
       'Non serve più dire "civico": basta dire il numero per primo. Esempio: "14 Lettieri assente".',

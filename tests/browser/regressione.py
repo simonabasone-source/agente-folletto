@@ -190,12 +190,12 @@ async def main():
 
         print('Condomini in ordine (richiesta di Dani 27/11)')
         await detta(pg, 'Adesso via Verdi')
-        for f in ['Civico 6A condominio 3 campanelli', 'Uno assente', 'Due non interessato',
-                  'Civico 6B condominio 3 campanelli', 'Tre assente', 'Quattro assente']:
+        for f in ['Civico 6A condominio 3 campanelli', 'Ugolini assente', 'Dossena non interessato',
+                  'Civico 6B condominio 3 campanelli', 'Tedeschi assente', 'Quaglia assente']:
             await detta(pg, f)
         ordine = await pg.evaluate("""[...[...document.querySelectorAll('#lista-oggi details.via')].find(d => d.querySelector('.via-nome').textContent.trim().startsWith('Via Verdi')).querySelectorAll('li')]
             .map(li => li.classList.contains('condominio') ? '[' + li.querySelector('.ora').textContent.trim() + ']' : li.querySelector('.nome').textContent.trim())""")
-        verifica('ultimo in alto: 6B con i suoi (ultimo prima), poi 6A con i suoi', ordine == ['[6B]', 'Quattro', 'Tre', '[6A]', 'Due', 'Uno'], ordine)
+        verifica('ultimo in alto: 6B con i suoi (ultimo prima), poi 6A con i suoi', ordine == ['[6B]', 'Quaglia', 'Tedeschi', '[6A]', 'Dossena', 'Ugolini'], ordine)
         await detta(pg, 'Adesso via Gialla')
         for f in ['Civico 9 Primo assente', 'Civico 2 Secondo assente', 'Civico 5 Terzo non interessato']:
             await detta(pg, f)

@@ -78,6 +78,9 @@ export function normalizza(testo, correzioni = []) {
   t = t.replace(/\s+punto\s*(?=$|\s)/gi, '. ');
   // modelli Folletto: "vk 135", "VK-135" -> "VK135"
   t = t.replace(/\bvk\s*-?\s*(\d{2,4})\b/gi, 'VK$1');
+  // "Civico 6Malacridi": numero attaccato al cognome (Dani 14/12). Una lettera sola resta il civico
+  // ("26b"), e anche "bis"/"ter".
+  t = t.replace(/(?<![\p{L}\d])(\d{1,4})(?!(?:bis|ter)(?![\p{L}]))(\p{L}{3,})/giu, '$1 $2');
   t = numeriInCifre(t);
   t = t.replace(/[ \t]+/g, ' ').trim();
   return applicaCorrezioni(t, correzioni);

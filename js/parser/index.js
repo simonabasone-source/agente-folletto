@@ -3,7 +3,7 @@
 // corrente; restituisce gli elementi riconosciuti (posizioni e contatti) e la nuova posizione.
 // Nessun accesso a database o interfaccia: si testa da solo (vedi tests/).
 
-import { normalizza, capitalizza } from './normalize.js';
+import { normalizza, capitalizza, NUMERI_PAROLE } from './normalize.js';
 import { GIORNI, MESI, isoDate, isoTime, addDays, weekday, hhmm, dataEstesa } from './dates.js';
 
 // Confine di parola che funziona anche con lettere accentate (\b di JS non le riconosce).
@@ -12,17 +12,19 @@ const R = (src, flags = 'iu') => new RegExp(src.replace(/\\b/g, WB), flags);
 
 // ---------- esiti ----------
 // "non interessante": la tastiera ha sentito male "non interessato" (Dani 04/12)
-const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessa(?:t[aoie]|nt[ei])\\b|\\bnon\\s+(?:gli|le)\\s+interessa\\b|\\bnon\\s+vuol(?:e|ono)\\b|\\bnon\\s+vogliono\\b");
+// "non interessa", "mai interessato" (Dani 09–10/12)
+const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessa(?:t[aoie]|nt[ei])\\b|\\bnon\\s+(?:(?:gli|le|ci|mi|li)\\s+)?interessa(?:no)?\\b|\\bmai\\s+interessat[aoie]\\b|\\bnon\\s+vuol(?:e|ono)\\b|\\bnon\\s+vogliono\\b");
 const RE_APP = R('\\bappuntament[oi]\\b|\\bfissat[oa]\\s+(?:per|il|alle|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|domani|oggi)\\b');
 const RE_RIP = R('\\b(?:ri)?passare\\b|\\bripass(?:o|a|i)\\b|\\b(?:ri)?tornare\\b|\\brichiamare\\b|\\brisentir(?:ci|si)\\b');
-// "asiente": la tastiera ha sentito male "assente" (Dani 01/12); "asse"/"assen": parola tagliata (Dani 02/12)
-const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\bassenz[ae]\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
+// "asiente": la tastiera ha sentito male "assente" (Dani 01/12); "asse"/"assen": parola tagliata (Dani 02/12);
+// "accent": "assent" sentito male (Dani 15/12)
+const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\baccent[ei]?\\b|\\bassenz[ae]\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
 
 // parole che chiudono il cognome ("Mitev marito ha detto..." -> "Mitev")
 const STOP = new Set(['marito', 'moglie', 'figlio', 'figlia', 'figli', 'signora', 'signore', 'signor', 'sig',
   'mamma', 'papà', 'nonna', 'nonno', "c'era", "c'è", 'ha', 'hanno', 'dice', 'dicono', 'detto', 'era',
   'erano', 'solo', 'non', 'cliente', 'già', 'gia', 'però', 'pero', 'anche', 'oggi', 'domani',
-  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'assenza', 'assenze', 'ripassare', 'passare']);
+  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'assenza', 'assenze', 'accent', 'ripassare', 'passare']);
 // "da fissare": Dani non ha ancora deciso il giorno, anche se ne nomina uno (Dani 01/12)
 const RE_DA_FISSARE = R('\\bda\\s+(?:fissare|definire|decidere|concordare|confermare)\\b');
 // parole che fanno pensare a un esito detto male: se ci sono, niente "assente" sottinteso
@@ -95,9 +97,17 @@ function parsePosizioneAdesso(resto, ctx) {
 }
 
 // ---------- date e ore ----------
+// "appuntamento 17:30": ora detta senza "alle"/"ore" (Dani 14/12). Solo con i due punti,
+// così un civico o un numero qualsiasi non diventa mai un'ora.
+const RE_ORA_NUDA = R('\\b([01]?\\d|2[0-3])\\s*:\\s*([0-5]\\d)\\b');
+
 function trovaOra(body) {
   const m = body.match(RE_ORA);
-  if (!m) return null;
+  if (!m) {
+    const n = body.match(RE_ORA_NUDA);
+    if (!n) return null;
+    return { h: Number(n[1]), min: Number(n[2]), tipo: 'esatta', span: [n.index, n.index + n[0].length] };
+  }
   let h = Number(m[2]);
   const minRaw = m[3] ?? m[4] ?? m[5];
   let min = 0;
@@ -375,7 +385,7 @@ function dividi(testo) {
     .filter(Boolean);
 }
 
-const RE_CIVICO = R('^(?:al\\s+)?(?:\\b(civico|numero|n\\.)\\s*|(?=\\d))(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b', 'iu');
+const RE_CIVICO = R('^(?:(?:al|il)\\s+)?(?:\\b(civico|numero|n\\.)\\s*|(?=\\d))(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b', 'iu');
 const RE_INTERNO = R('^\\b(interno|int\\.|scala|piano)\\s+(\\w{1,3})\\b', 'iu');
 const RE_CONDO = R('^[\\s,.;:\\-–]*(?:è\\s+un\\s+|e\\s+)?\\b(?:condominio|palazzina|palazzo)\\b(?:\\s+(?:di|da|con))?(?:\\s+(\\d{1,3})\\s+(?:campanell[io]|appartament[io]|famiglie|interni))?');
 
@@ -388,6 +398,8 @@ const RE_CIVICO_OVUNQUE = R('\\b(?:civico|numero)\\s*(\\d{1,4}(?:\\s*[a-z](?![\\
 // un altro (un telefono dettato a gruppi: "numero 333 1234567").
 const RE_CIVICO_IN_MEZZO = R('[\\s,]*(?:\\b(?:al|del|il)\\s+)?\\b(?:civico|numero)\\s*(\\d{1,4}(?:\\s*[a-z](?![\\p{L}]))?)\\b(?![\\s,]*\\d)[\\s,]*', 'iu');
 // Parole che la tastiera scrive al posto di "civico" quando non lo sente bene (seguite da un numero)
+const RE_NUMERO_LETTERE_INIZIO = new RegExp(`^(\\s*(?:(?:il|al)\\s+)?)(${[...NUMERI_PAROLE.keys()]
+  .filter((w) => !['un', 'una', 'uno', 'zero'].includes(w)).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}\\d])`, 'iu');
 const RE_CIVICO_SENTITO_MALE = R('\\b(?:tipico|tipici|vico|civici|civile|cibico|sivico|civic|civica)\\b(?=\\s+\\d)', 'giu');
 
 // Riconosce un condominio anche quando la frase non comincia con "Civico N condominio…".
@@ -431,6 +443,9 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
     // "Tipico 1 …", "Vico 14 …": la tastiera ha sentito male "civico" (Dani 04/12 e 14/12: con
     // internet e il rumore delle macchine). Se dopo c'è un numero, è il civico, in qualsiasi punto.
     frase = frase.replace(RE_CIVICO_SENTITO_MALE, 'civico');
+    // "Undici fiordelisi…", "Sei assente": Dani dice il numero per primo e la tastiera lo scrive in
+    // lettere (Dani 05–15/12). All'inizio della frase è il civico. "Un/una/uno" restano articoli.
+    frase = frase.replace(RE_NUMERO_LETTERE_INIZIO, (m, pre, w) => `${pre}${NUMERI_PAROLE.get(w.toLowerCase())}`);
     const ad = frase.match(R('^\\b(?:adesso|ora|siamo)\\b\\s*'));
     if (ad) {
       const p = parsePosizioneAdesso(frase.slice(ad[0].length), corrente);
