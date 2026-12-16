@@ -505,3 +505,64 @@ test('«Lettieri numero 14 assente»: "numero N" dopo il cognome va nel civico, 
   const t = analizza('Rossi appuntamento domani alle 17 numero 333 1234567', o).items[0];
   assert.deepEqual([t.identificativo, t.civico, t.esito], ['Rossi', null, 'appuntamento']);
 });
+
+// ---------- Frasi di Dani 04–15/12 (mandate il 16/12) ----------
+
+test('Numero in lettere all\'inizio = civico: «Undici fiordelisi…», «Quattro villani…», «Sei assente», «Cento vercesi…», «Trenta scabrosetti…» (Dani 05–15/12)', () => {
+  const o = { now: new Date(2026, 11, 14, 12, 0), ctx: ctxDani };
+  for (const [frase, cognome, civico, esito] of [
+    ['Undici fiordelisi capriglione assente', 'Fiordelisi Capriglione', '11', 'assente'],
+    ['Quattro villani Ginetta non interessati', 'Villani Ginetta', '4', 'non_interessato'],
+    ['Sei assente', 'Civico 6', '6', 'assente'],
+    ['Cento vercesi assenti buonasera', 'Vercesi', '100', 'assente'],
+    ['Trenta scabrosetti cagliogna assente', 'Scabrosetti Cagliogna', '30', 'assente'],
+    ['Ventitré Rossi assente', 'Rossi', '23', 'assente'],
+  ]) {
+    const c = analizza(frase, o).items[0];
+    assert.deepEqual([c.identificativo, c.civico, c.esito], [cognome, civico, esito], frase);
+  }
+  // "Una", "Un", "Uno" all'inizio sono articoli, non il civico 1
+  const a = analizza('Una signora anziana assente', o).items[0];
+  assert.equal(a.civico, null);
+});
+
+test('«Il numero 7 non interessato»: "il" prima di numero/civico non è il cognome (Dani 15/12)', () => {
+  const o = { now: new Date(2026, 11, 15, 12, 9), ctx: ctxDani };
+  const c = analizza('Il numero 7 non interessato', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Civico 7', '7', 'non_interessato']);
+  const d = analizza('Il civico 8 Rossi assente', o).items[0];
+  assert.deepEqual([d.identificativo, d.civico, d.esito], ['Rossi', '8', 'assente']);
+});
+
+test('«Civico 6Malacridi assente»: numero attaccato al cognome (Dani 14/12)', () => {
+  const o = { now: new Date(2026, 11, 14, 12, 7), ctx: ctxDani };
+  const c = analizza('Civico 6Malacridi assente', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Malacridi', '6', 'assente']);
+  // la lettera del civico resta attaccata: "26b" è il civico 26B, "3 bis" non si spezza
+  const b = analizza('Civico 26b Rossi assente', o).items[0];
+  assert.deepEqual([b.identificativo, b.civico], ['Rossi', '26B']);
+});
+
+test('«Civico 32 non interessa», «…mai interessato» = non interessato (Dani 09–10/12)', () => {
+  const o = { now: new Date(2026, 11, 10, 11, 9), ctx: ctxDani };
+  const c = analizza('Civico 32 non interessa', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Civico 32', '32', 'non_interessato']);
+  const d = analizza('Civico 19 a dmitloop mai interessato', o).items[0];
+  // "19 a" resta il civico 19A: è il modo in cui Dani dice i civici con la lettera
+  assert.deepEqual([d.identificativo, d.civico, d.esito], ['Dmitloop', '19A', 'non_interessato']);
+  assert.equal(analizza('Rossi non mi interessa', o).items[0].esito, 'non_interessato');
+});
+
+test('«…appuntamento 17:30 per servizio di cortesia»: ora detta senza "alle" = oggi a quell\'ora (Dani 14/12)', () => {
+  const o = { now: new Date(2026, 11, 14, 11, 55), ctx: ctxDani };
+  const c = analizza('Civico 102 ragazza gentile appuntamento 17:30 per servizio di cortesia', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito, c.data, c.ora], ['Ragazza Gentile', '102', 'appuntamento', '2026-12-14', '17:30']);
+  const d = analizza('Rossi appuntamento venerdì 15:30', o).items[0];
+  assert.deepEqual([d.data, d.ora], ['2026-12-18', '15:30']);
+});
+
+test('«Numero 64 mandato the haius accent»: "accent" = assente, fuori dal cognome (Dani 15/12)', () => {
+  const o = { now: new Date(2026, 11, 15, 12, 14), ctx: ctxDani };
+  const c = analizza('Numero 64 mandato the haius accent', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito], ['Mandato The Haius', '64', 'assente']);
+});
