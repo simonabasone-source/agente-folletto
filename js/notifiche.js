@@ -5,6 +5,14 @@
 
 export const NOVITA = [
   {
+    versione: '1.9.14',
+    righe: [
+      'Anche il numero detto subito dopo il cognome va nel civico: "Lettieri 14 assente".',
+      'Capisce "assente" anche quando la tastiera scrive "ascenter".',
+      'Le frasi già mandate a Simona non ricompaiono più se riapri e salvi un contatto.',
+    ],
+  },
+  {
     versione: '1.9.13',
     righe: [
       'Il numero detto per primo va nel civico anche quando la tastiera lo scrive in lettere: "Undici Rossi assente", "Sei assente".',

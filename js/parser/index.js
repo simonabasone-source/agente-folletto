@@ -17,14 +17,14 @@ const RE_NON_INT = R("\\bnon\\s+(?:(?:è|e|era|sono|erano)\\s+)?interessa(?:t[ao
 const RE_APP = R('\\bappuntament[oi]\\b|\\bfissat[oa]\\s+(?:per|il|alle|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|domani|oggi)\\b');
 const RE_RIP = R('\\b(?:ri)?passare\\b|\\bripass(?:o|a|i)\\b|\\b(?:ri)?tornare\\b|\\brichiamare\\b|\\brisentir(?:ci|si)\\b');
 // "asiente": la tastiera ha sentito male "assente" (Dani 01/12); "asse"/"assen": parola tagliata (Dani 02/12);
-// "accent": "assent" sentito male (Dani 15/12)
-const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\baccent[ei]?\\b|\\bassenz[ae]\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
+// "accent": "assent" sentito male (Dani 15/12); "ascenter"/"ascente"/"assenter" (Dani 17/12)
+const RE_ASS = R("\\bas{1,2}i?ent[ei]?\\b|\\baccent[ei]?\\b|\\bascent(?:[ei]|er)\\b|\\bassenter\\b|\\bassenz[ae]\\b|\\bass(?:e|en)\\b|\\bnon\\s+c'è\\s+nessuno\\b|\\bnessuno\\b|\\bnon\\s+rispond(?:e|ono)\\b");
 
 // parole che chiudono il cognome ("Mitev marito ha detto..." -> "Mitev")
 const STOP = new Set(['marito', 'moglie', 'figlio', 'figlia', 'figli', 'signora', 'signore', 'signor', 'sig',
   'mamma', 'papà', 'nonna', 'nonno', "c'era", "c'è", 'ha', 'hanno', 'dice', 'dicono', 'detto', 'era',
   'erano', 'solo', 'non', 'cliente', 'già', 'gia', 'però', 'pero', 'anche', 'oggi', 'domani',
-  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'assenza', 'assenze', 'accent', 'ripassare', 'passare']);
+  'appuntamento', 'assente', 'assenti', 'assent', 'asiente', 'asse', 'assen', 'assenza', 'assenze', 'accent', 'ascenter', 'ascente', 'ascenti', 'assenter', 'ripassare', 'passare']);
 // "da fissare": Dani non ha ancora deciso il giorno, anche se ne nomina uno (Dani 01/12)
 const RE_DA_FISSARE = R('\\bda\\s+(?:fissare|definire|decidere|concordare|confermare)\\b');
 // parole che fanno pensare a un esito detto male: se ci sono, niente "assente" sottinteso
@@ -400,6 +400,11 @@ const RE_CIVICO_IN_MEZZO = R('[\\s,]*(?:\\b(?:al|del|il)\\s+)?\\b(?:civico|numer
 // Parole che la tastiera scrive al posto di "civico" quando non lo sente bene (seguite da un numero)
 const RE_NUMERO_LETTERE_INIZIO = new RegExp(`^(\\s*(?:(?:il|al)\\s+)?)(${[...NUMERI_PAROLE.keys()]
   .filter((w) => !['un', 'una', 'uno', 'zero'].includes(w)).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}\\d])`, 'iu');
+// "Lettieri 14 assente", "Smeraldi Rovato 15 appuntamento…" (Dani 16/12): un numero di 1-3 cifre
+// (con lettera facoltativa) subito prima dell'esito, dopo un cognome, è il civico. Non se la parola
+// prima è "vk", "alle", "ore"… (modello, ora) o se prima del numero ce n'è un altro (telefono).
+const RE_NUMERO_DOPO_COGNOME = /^(\p{L}[\p{L}'\s]*?)[\s,]+(\d{1,3}(?:\s*[a-z](?![\p{L}]))?)[\s,]*$/iu;
+const NON_PRIMA_DEL_CIVICO = new Set(['vk', 'alle', 'ore', 'le', 'dalle', 'verso', 'dopo', 'per', 'di', 'da', 'il', 'al', 'del', 'anni']);
 const RE_CIVICO_SENTITO_MALE = R('\\b(?:tipico|tipici|vico|civici|civile|cibico|sivico|civic|civica)\\b(?=\\s+\\d)', 'giu');
 
 // Riconosce un condominio anche quando la frase non comincia con "Civico N condominio…".
@@ -474,6 +479,15 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
         const senza = (frase.slice(0, dentro.index) + ' ' + frase.slice(dentro.index + dentro[0].length))
           .replace(/\s+/g, ' ').replace(/^[\s,.;]+|[\s,.;]+$/g, '');
         frase = `civico ${dentro[1]} ${senza}`;
+      }
+    }
+
+    if (!RE_CIVICO.test(frase) && !RE_INTERNO.test(frase)) {
+      const es = trovaEsito(frase).match;
+      const n = es ? frase.slice(0, es.index).match(RE_NUMERO_DOPO_COGNOME) : null;
+      const ultima = n?.[1].trim().split(/\s+/).pop().toLowerCase();
+      if (n && !NON_PRIMA_DEL_CIVICO.has(ultima)) {
+        frase = `civico ${n[2]} ${n[1].trim()} ${frase.slice(es.index)}`;
       }
     }
 

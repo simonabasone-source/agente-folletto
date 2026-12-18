@@ -76,3 +76,20 @@ test('contatto solo civico: cambiare la lettera del civico non è un cognome sba
   assert.deepEqual(differenze(l, { identificativo: 'Rossi', esito: 'assente' }), ['cognome']);
   assert.deepEqual(differenze(istantanea({ identificativo: 'Rossi', esito: 'assente' }), { identificativo: 'Civico 3', esito: 'assente' }), ['cognome']);
 });
+
+test('frase già mandata: riaprire e salvare senza cambiare niente NON la rimette tra quelle da mandare (frasi del 16/12)', async () => {
+  const { nuovaSegnalazione } = await import('../js/segnalazioni.js');
+  // «Civico 23 …» corretto da Dani in Violetta Colombetta, già mandato a Simona
+  const l = istantanea({ identificativo: 'Civico 23', esito: 'non_interessato' });
+  const finale = { identificativo: 'Violetta Colombetta', esito: 'non_interessato' };
+  const prima = nuovaSegnalazione(undefined, l, finale);
+  assert.equal(prima.inviata, false);
+  const mandata = { ...prima, inviata: true };
+  assert.equal(nuovaSegnalazione(mandata, l, { ...finale }).inviata, true);
+  // segnalazione salvata prima della v1.9.14 (senza valori), già mandata: resta mandata
+  assert.equal(nuovaSegnalazione({ campi: ['cognome'], inviata: true }, l, { ...finale }).inviata, true);
+  // se invece Dani cambia di nuovo qualcosa, torna da mandare
+  assert.equal(nuovaSegnalazione(mandata, l, { ...finale, identificativo: 'Violetta Colombo' }).inviata, false);
+  // nessuna differenza e mai mandata: niente segnalazione
+  assert.equal(nuovaSegnalazione(prima, l, { identificativo: 'Civico 23', esito: 'non_interessato' }), null);
+});

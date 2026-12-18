@@ -4,13 +4,13 @@ import { isoDate, isoTime, dataEstesa, dataBreve, addDays } from './parser/dates
 import * as db from './db.js';
 import { statistiche, riepilogoCondominio, testoRiepilogoCondominio, riepilogoVia } from './stats.js';
 import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno, appuntamentiDelGiorno } from './agenda.js';
-import { istantanea, differenze, parti } from './segnalazioni.js';
+import { istantanea, differenze, parti, nuovaSegnalazione } from './segnalazioni.js';
 import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.9.13 (Step 1)';
+const VERSIONE_APP = '1.9.14 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -572,9 +572,8 @@ async function salvaBozza(confermato) {
   if (!conData) { bozza.data = null; bozza.ora = null; bozza.daFissare = false; bozza.richiamo = null; }
   if (bozza.richiamo?.giorniPrima && bozza.data && !bozza.daFissare) bozza.richiamo.data = addDays(bozza.data, -bozza.richiamo.giorniPrima);
   if (confermato) { bozza.confermato = true; bozza.avvisi = []; }
-  const diff = differenze(bozza.letto, bozza);
-  if (diff.length) bozza.segnalazione = { campi: diff, inviata: false };
-  else if (bozza.segnalazione && !bozza.segnalazione.inviata) delete bozza.segnalazione;
+  const segn = nuovaSegnalazione(bozza.segnalazione, bozza.letto, bozza);
+  if (segn) bozza.segnalazione = segn; else delete bozza.segnalazione;
   await db.metti('contatti', bozza);
   stato.contatti = stato.contatti.map((c) => (c.id === bozza.id ? bozza : c));
 }

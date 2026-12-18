@@ -35,6 +35,23 @@ export function differenze(letto, finale) {
   return d;
 }
 
+// Segnalazione da salvare quando Dani conferma una scheda.
+// Se la correzione è la stessa già mandata a Simona, resta "inviata": prima, riaprire e salvare
+// un contatto già corretto rimetteva la frase tra quelle da mandare (frasi del 16/12).
+// Le segnalazioni salvate prima della v1.9.14 non hanno i valori: lì bastano gli stessi campi.
+export function nuovaSegnalazione(precedente, letto, finale) {
+  const campi = differenze(letto, finale);
+  if (!campi.length) return precedente?.inviata ? precedente : null;
+  const valori = istantanea(finale);
+  if (precedente?.inviata) {
+    const uguali = precedente.valori
+      ? JSON.stringify(precedente.valori) === JSON.stringify(valori)
+      : JSON.stringify(precedente.campi ?? []) === JSON.stringify(campi);
+    if (uguali) return { ...precedente, campi, valori };
+  }
+  return { campi, inviata: false, valori };
+}
+
 function descrivi(v) {
   const parti = [v.identificativo || '?', ESITO[v.esito] ?? 'esito non capito'];
   if (conData(v.esito)) {
