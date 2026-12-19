@@ -8,7 +8,7 @@ export const NOVITA = [
     versione: '1.9.14',
     righe: [
       'Anche il numero detto subito dopo il cognome va nel civico: "Lettieri 14 assente".',
-      'Capisce "assente" anche quando la tastiera scrive "ascenter".',
+      'Capisce "assente" anche quando la tastiera scrive "ascenter"; un "ciao" detto al cliente non finisce più nel cognome.',
       'Le frasi già mandate a Simona non ricompaiono più se riapri e salvi un contatto.',
     ],
   },

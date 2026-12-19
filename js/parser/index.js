@@ -405,6 +405,9 @@ const RE_NUMERO_LETTERE_INIZIO = new RegExp(`^(\\s*(?:(?:il|al)\\s+)?)(${[...NUM
 // prima è "vk", "alle", "ore"… (modello, ora) o se prima del numero ce n'è un altro (telefono).
 const RE_NUMERO_DOPO_COGNOME = /^(\p{L}[\p{L}'\s]*?)[\s,]+(\d{1,3}(?:\s*[a-z](?![\p{L}]))?)[\s,]*$/iu;
 const NON_PRIMA_DEL_CIVICO = new Set(['vk', 'alle', 'ore', 'le', 'dalle', 'verso', 'dopo', 'per', 'di', 'da', 'il', 'al', 'del', 'anni']);
+const SALUTI = '(?:ciao|salve|grazie|arrivederci|buongiorno|buonasera|buona\\s+sera|buona\\s+giornata|buona\\s+serata)';
+const RE_SALUTI_INIZIO = R(`^(?:\\s*\\b${SALUTI}\\b[\\s,.;:!]*)+`);
+const RE_SALUTI_FINE = R(`(?:[\\s,.;:!]*\\b${SALUTI}\\b)+[\\s,.;:!]*$`);
 const RE_CIVICO_SENTITO_MALE = R('\\b(?:tipico|tipici|vico|civici|civile|cibico|sivico|civic|civica)\\b(?=\\s+\\d)', 'giu');
 
 // Riconosce un condominio anche quando la frase non comincia con "Civico N condominio…".
@@ -444,6 +447,9 @@ export function analizza(testo, { now = new Date(), ctx = {}, correzioni = [] } 
     // il testo detto resta salvato com'è; "Allora" all'inizio è un intercalare, non un cognome (Dani 03/12)
     const fraseDetta = frase;
     frase = frase.replace(R('^\\s*allora\\b[\\s,.;:]*'), '');
+    // "Di Michele boffi ciao": Dani saluta il cliente e la tastiera lo scrive (Dani 18/12).
+    // Un saluto all'inizio o in fondo non è il cognome né una nota; il testo detto resta intero.
+    frase = frase.replace(RE_SALUTI_INIZIO, '').replace(RE_SALUTI_FINE, '');
     if (!frase.trim()) continue;
     // "Tipico 1 …", "Vico 14 …": la tastiera ha sentito male "civico" (Dani 04/12 e 14/12: con
     // internet e il rumore delle macchine). Se dopo c'è un numero, è il civico, in qualsiasi punto.

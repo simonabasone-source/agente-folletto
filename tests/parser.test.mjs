@@ -593,3 +593,19 @@ test('«Smeraldi Rovato 15 appuntamento venerdì ore 15:00»: numero subito dopo
   const h = analizza('Rossi 14 moglie assente', o).items[0];
   assert.equal(h.civico, null);
 });
+
+test('«Di Michele boffi ciao»: un saluto all\'inizio o in fondo non è parte del cognome (Dani 18/12)', () => {
+  const o = { now: new Date(2026, 11, 18, 16, 58), ctx: ctxDani };
+  const c = analizza('Di Michele boffi ciao', o).items[0];
+  assert.deepEqual([c.identificativo, c.esito, c.daConfermare], ['Di Michele Boffi', 'assente', false]);
+  assert.equal(c.testoOriginale, 'Di Michele boffi ciao'); // il testo detto resta salvato intero
+  for (const [t, nome, esito] of [
+    ['Ciao Rossi assente', 'Rossi', 'assente'],
+    ['Rossi non interessato grazie arrivederci', 'Rossi', 'non_interessato'],
+  ]) {
+    const d = analizza(t, o).items[0];
+    assert.deepEqual([d.identificativo, d.esito, d.note], [nome, esito, ''], t);
+  }
+  // un saluto da solo non crea nessun contatto
+  assert.equal(analizza('Ciao', o).items.length, 0);
+});
