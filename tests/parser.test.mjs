@@ -566,3 +566,46 @@ test('«Numero 64 mandato the haius accent»: "accent" = assente, fuori dal cogn
   const c = analizza('Numero 64 mandato the haius accent', o).items[0];
   assert.deepEqual([c.identificativo, c.civico, c.esito], ['Mandato The Haius', '64', 'assente']);
 });
+
+test('«Bo ascenter»: "ascenter" = assente, fuori dal cognome (Dani 17/12)', () => {
+  const o = { now: new Date(2026, 11, 17, 14, 54), ctx: ctxDani };
+  const c = analizza('Bo ascenter', o).items[0];
+  assert.deepEqual([c.identificativo, c.esito, c.esitoSottinteso ?? false], ['Bo', 'assente', false]);
+  for (const t of ['Rossi ascente', 'Rossi assenter']) {
+    const d = analizza(t, o).items[0];
+    assert.deepEqual([d.identificativo, d.esito], ['Rossi', 'assente'], t);
+  }
+});
+
+test('«Smeraldi Rovato 15 appuntamento venerdì ore 15:00»: numero subito dopo il cognome = civico (Dani 16/12)', () => {
+  const o = { now: new Date(2026, 11, 16, 11, 0), ctx: ctxDani };
+  const c = analizza('Smeraldi Rovato 15 appuntamento venerdì ore 15:00', o).items[0];
+  assert.deepEqual([c.identificativo, c.civico, c.esito, c.data, c.ora], ['Smeraldi Rovato', '15', 'appuntamento', '2026-12-18', '15:00']);
+  const d = analizza('Lettieri 14 assente', o).items[0];
+  assert.deepEqual([d.identificativo, d.civico, d.esito], ['Lettieri', '14', 'assente']);
+  const e = analizza('Lettieri 6 a non interessato', o).items[0];
+  assert.deepEqual([e.identificativo, e.civico, e.esito], ['Lettieri', '6A', 'non_interessato']);
+  // non è un civico: modello VK, telefono a gruppi, numero non subito prima dell'esito
+  const f = analizza('Rossi VK 135 appuntamento venerdì alle 15', o).items[0];
+  assert.equal(f.civico, null);
+  const g = analizza('Rossi 333 1234567 appuntamento venerdì alle 15', o).items[0];
+  assert.equal(g.civico, null);
+  const h = analizza('Rossi 14 moglie assente', o).items[0];
+  assert.equal(h.civico, null);
+});
+
+test('«Di Michele boffi ciao»: un saluto all\'inizio o in fondo non è parte del cognome (Dani 18/12)', () => {
+  const o = { now: new Date(2026, 11, 18, 16, 58), ctx: ctxDani };
+  const c = analizza('Di Michele boffi ciao', o).items[0];
+  assert.deepEqual([c.identificativo, c.esito, c.daConfermare], ['Di Michele Boffi', 'assente', false]);
+  assert.equal(c.testoOriginale, 'Di Michele boffi ciao'); // il testo detto resta salvato intero
+  for (const [t, nome, esito] of [
+    ['Ciao Rossi assente', 'Rossi', 'assente'],
+    ['Rossi non interessato grazie arrivederci', 'Rossi', 'non_interessato'],
+  ]) {
+    const d = analizza(t, o).items[0];
+    assert.deepEqual([d.identificativo, d.esito, d.note], [nome, esito, ''], t);
+  }
+  // un saluto da solo non crea nessun contatto
+  assert.equal(analizza('Ciao', o).items.length, 0);
+});
