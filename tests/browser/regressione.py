@@ -760,6 +760,13 @@ async def prove_calendario(b, url, errori):
     await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(200)
     verifica('Agenda: c\'è il calendario del mese', await pg.locator('#calendario').count() == 1)
     verifica('oggi è evidenziato e scelto', await pg.locator(f'button[data-cal-giorno="{g["oggi"]}"].oggi.scelto').count() == 1)
+    # Simona 21/12: oggi è già sotto il calendario, "Prossimi giorni" parte da domani
+    await pg.evaluate("""(g) => { window.__folletto.stato.contatti.push({ id: 'oggi1', esito: 'appuntamento', data: g.oggi, ora: '23:59', confermato: true,
+      identificativo: 'Morandi', via: 'Via Po', comune: 'Stradella', civico: '1', creato: new Date().toISOString(), giorno: g.oggi }); }""", g)
+    await pg.click('#nav button[data-vista="giro"]'); await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(150)
+    dopo = await pg.evaluate("""(() => { const h = [...document.querySelectorAll('#app h2')].find((x) => x.textContent.trim().toLowerCase() === 'prossimi giorni');
+      let t = ''; for (let n = h?.nextElementSibling; n && n.tagName !== 'H2'; n = n.nextElementSibling) t += n.textContent; return t; })()""")
+    verifica('"Prossimi giorni" non ripete oggi (Morandi è solo sotto il calendario)', 'Morandi' not in dopo and 'Morandi' in await pg.inner_text('#app'), dopo[:200])
     if g['domani'][:7] == g['mese']:
         verifica('domani: segno di 1 appuntamento', await pg.inner_text(f'button[data-cal-giorno="{g["domani"]}"] .segni') == '1')
         await pg.click(f'button[data-cal-giorno="{g["domani"]}"]'); await pg.wait_for_timeout(150)
@@ -767,7 +774,7 @@ async def prove_calendario(b, url, errori):
     # indietro fino al mese dell'appuntamento vecchio
     if g['meseVecchio'] != g['mese']:
         await pg.click('button[data-cal-mese="-1"]'); await pg.wait_for_timeout(150)
-    verifica('il giorno di 20 giorni fa ha il segno ✓ venduto', await pg.locator(f'button[data-cal-giorno="{g["vecchio"]}"] .s-ven').count() == 1)
+    verifica('il giorno di 20 giorni fa ha il segno € venduto', await pg.locator(f'button[data-cal-giorno="{g["vecchio"]}"] .s-ven').count() == 1)
     await pg.click(f'button[data-cal-giorno="{g["vecchio"]}"]'); await pg.wait_for_timeout(150)
     testo = await pg.inner_text('#app')
     verifica('tocco → "Galli · Venduto · 48 rate da 55" anche dopo 20 giorni', 'Galli' in testo and 'Venduto · 48 rate da 55' in testo, testo[-400:])

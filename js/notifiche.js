@@ -5,9 +5,9 @@
 
 export const NOVITA = [
   {
-    versione: '1.13.0',
+    versione: '1.13.1',
     righe: [
-      'In Agenda c\'è il calendario: ogni giorno mostra appuntamenti, ripassi, richiami (☎) e vendite (✓).',
+      'In Agenda c\'è il calendario: ogni giorno mostra appuntamenti, ripassi, richiami (☎) e vendite (€).',
       'Tocca un giorno per vedere cosa è successo o cosa c\'è in programma, con gli esiti. Con le frecce cambi mese.',
     ],
   },
