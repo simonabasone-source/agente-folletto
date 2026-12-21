@@ -1,6 +1,7 @@
 // Service worker: tiene l'app disponibile anche senza internet.
 // Cambia VERSIONE a ogni rilascio, così il telefono scarica i file nuovi.
-const VERSIONE = 'folletto-v1.9.14';
+const VERSIONE = 'folletto-v1.10.0';
+importScripts('./js/testo-notifica.js');
 const FILE = [
   './',
   './index.html',
@@ -15,6 +16,10 @@ const FILE = [
   './js/notifiche.js',
   './js/aggiorna.js',
   './js/errori.js',
+  './js/promemoria.js',
+  './js/push.js',
+  './js/push-config.js',
+  './js/testo-notifica.js',
   './js/parser/index.js',
   './js/parser/dates.js',
   './js/parser/normalize.js',
@@ -29,9 +34,10 @@ self.addEventListener('install', (e) => {
     .then(() => self.skipWaiting()));
 });
 
+// cancella solo le proprie copie vecchie ("folletto-v…"): la copia di prova in /prova/ ha le sue
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== VERSIONE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('folletto-v') && k !== VERSIONE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -47,4 +53,62 @@ self.addEventListener('fetch', (e) => {
       return salvata || (await rete) || cache.match('./index.html');
     }),
   );
+});
+
+// ---------------------------------------------------------------- notifiche vere (v1.10.0)
+// Il servizio Cloudflare manda solo {tipo, codice, quando}: il testo si scrive qui, leggendo il
+// database del telefono. Chrome obbliga a mostrare una notifica per ogni segnale ricevuto.
+
+function leggiDatabase() {
+  return new Promise((resolve) => {
+    const req = indexedDB.open('agente-folletto');
+    // database che non esiste ancora: non va creato qui (lo crea l'app con le sue tabelle)
+    req.onupgradeneeded = () => req.transaction.abort();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+function leggi(dbx, store, chiave) {
+  return new Promise((resolve) => {
+    try {
+      const r = dbx.transaction(store, 'readonly').objectStore(store).get(chiave);
+      r.onsuccess = () => resolve(r.result ?? null);
+      r.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+async function preparaNotifica(msg) {
+  const dbx = await leggiDatabase();
+  let contatto = null, extra = null;
+  if (dbx) {
+    if (msg.codice && msg.tipo !== 'frasi') contatto = await leggi(dbx, 'contatti', msg.codice);
+    extra = (await leggi(dbx, 'meta', 'promemoriaTelefono'))?.v ?? null;
+    dbx.close();
+  }
+  return testoNotifica(msg, contatto, extra?.frasi ?? 0, extra?.anticipo ?? 60);
+}
+
+self.addEventListener('push', (e) => {
+  let msg = {};
+  try { msg = e.data ? e.data.json() : {}; } catch { msg = {}; }
+  e.waitUntil(preparaNotifica(msg).catch(() => testoNotifica({}, null, 0, 60)).then((t) => self.registration.showNotification(t.titolo, {
+    body: t.corpo,
+    tag: t.tag,
+    renotify: true,
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    vibrate: [300, 150, 300, 150, 300],
+    data: { tipo: msg.tipo ?? null },
+  })));
+});
+
+// tocco sulla notifica: apre l'app (o la porta davanti se è già aperta)
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((finestre) => {
+    const qui = finestre.find((f) => f.url.startsWith(self.registration.scope));
+    return qui ? qui.focus() : self.clients.openWindow('./');
+  }));
 });
