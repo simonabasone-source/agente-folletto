@@ -11,9 +11,10 @@ import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from '.
 import { promemoriaDaProgrammare, ANTICIPO_MINUTI, ORA_FRASI } from './promemoria.js';
 import * as push from './push.js';
 import { daAggiornare, analizzaEsito, RISULTATI, RICHIAMO_BASE_MESI, mesiDopo } from './esito.js';
+import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.12.0 (Step 2) - COPIA DI PROVA';
+const VERSIONE_APP = '1.13.2 (Step 2) - COPIA DI PROVA';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -24,6 +25,8 @@ const stato = {
   correzioni: [],
   coda: [],
   dettaglioNumeri: false,
+  calMese: null, // mese mostrato nel calendario dell'Agenda (null = questo mese)
+  calGiorno: null, // giorno scelto nel calendario (null = oggi)
   tendine: {}, // chiave via -> aperta/chiusa scelta da Dani
   giornoVisto: null, // null = oggi; altrimenti un giorno precedente scelto con i tasti sopra la lista
   filtro: 'tutti', // filtri per tipo sopra la lista (Dani 04/12): tutti | assente | non_interessato | appuntamento | ripassare
@@ -284,7 +287,11 @@ function aggiornaGiro() {
     ? `<button type="button" class="striscia-esito">${nAgg === 1 ? '1 appuntamento da aggiornare' : `${nAgg} appuntamenti da aggiornare`}: com'è andata? ›</button>`
     : '';
   const giorni = giorniRecenti(stato.contatti, stato.posizioni, oggi());
-  if (stato.giornoVisto && !giorni.includes(stato.giornoVisto)) stato.giornoVisto = null;
+  // un giorno scelto dal calendario dell'Agenda può essere più vecchio degli ultimi 7 lavorati: si aggiunge il suo tasto
+  if (stato.giornoVisto && !giorni.includes(stato.giornoVisto)) {
+    const haDati = [...stato.contatti, ...stato.posizioni].some((x) => x.giorno === stato.giornoVisto);
+    if (haDati) giorni.push(stato.giornoVisto); else stato.giornoVisto = null;
+  }
   const giorno = stato.giornoVisto ?? oggi();
   const passato = giorno !== oggi();
   $('#giorni').innerHTML = giorni.length > 1
@@ -359,7 +366,7 @@ function rigaContatto(c, sinistra, { senzaIndirizzo = false, nelCondominio = fal
   const quando = (c.esito === 'appuntamento' || c.esito === 'ripassare')
     ? (c.daFissare || !c.data ? 'da fissare' : `${dataBreve(c.data)}${c.ora ? ' ' + prefissoOra(c.oraTipo) + c.ora : ''}`)
     : '';
-  const sotto = [c.esitoApp && RISULTATI[c.esitoApp.risultato], quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
+  const sotto = [c.esitoApp && RISULTATI[c.esitoApp.risultato], c.esitoApp?.motivo, quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
   return `<li class="e-${c.esito}${c.confermato ? '' : ' da-confermare'}${nelCondominio ? ' in-condominio' : ''}"><button data-id="${c.id}">
       <span class="ora">${esc(sinistra)}</span>
       <span><span class="nome">${soloCivico(c) ? '' : esc(c.identificativo || '?')}</span> <span class="badge b-${c.esito}">${ETICHETTA[c.esito]}</span>${c.confermato ? '' : ' <span class="badge b-null">da confermare</span>'}</span>
@@ -373,6 +380,18 @@ function collegaListe() {
     // ricorda quali tendine Dani ha aperto o chiuso con un tocco
     const sum = e.target.closest('details.via > summary');
     if (sum) { const d = sum.parentElement; stato.tendine[d.dataset.chiave] = !d.open; return; }
+    const cm = e.target.closest('button[data-cal-mese]');
+    if (cm) { stato.calMese = spostaMese(stato.calMese ?? oggi().slice(0, 7), Number(cm.dataset.calMese)); render(); return; }
+    const cg = e.target.closest('button[data-cal-giorno]');
+    if (cg) { stato.calGiorno = cg.dataset.calGiorno; render(); return; }
+    const cc = e.target.closest('button[data-cal-citofoni]');
+    if (cc) {
+      const g = cc.dataset.calCitofoni;
+      stato.giornoVisto = g === oggi() ? null : g;
+      stato.filtro = 'tutti';
+      vai('giro');
+      return;
+    }
     const ba = e.target.closest('.lista button[data-aggiorna]');
     if (ba) { const c = stato.contatti.find((x) => x.id === ba.dataset.aggiorna); if (c) apriEsito(c); return; }
     const bc = e.target.closest('.lista button[data-condo]');
@@ -575,6 +594,7 @@ function disegnaScheda() {
     bozza.modello && `<span>Ha ${esc(bozza.modello)}</span>`,
     bozza.concorrente && `<span>Ha ${esc(bozza.concorrente)}</span>`,
     bozza.richiamo?.data && `<span>Richiamare ${esc(dataBreve(bozza.richiamo.data))}</span>`,
+    bozza.esitoApp && `<span><b>${esc(RISULTATI[bozza.esitoApp.risultato] ?? '')}</b>${bozza.esitoApp.motivo ? ' · ' + esc(bozza.esitoApp.motivo) : ''}</span>`,
   ].filter(Boolean).join('');
   const rimasti = stato.coda.filter((id) => id !== bozza.id).length;
 
@@ -713,7 +733,7 @@ function apriEsitoDaId(id) {
 
 function apriEsito(c) {
   if (!$('#scheda').hidden && !esitoAperto) return; // c'è già una scheda di conferma aperta: non la si chiude
-  esitoAperto = { id: c.id, risultato: c.esitoApp?.risultato ?? null, richiamo: c.esitoApp?.risultato === 'non_momento' ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
+  esitoAperto = { id: c.id, aMano: !!c.esitoApp, risultato: c.esitoApp?.risultato ?? null, richiamo: c.esitoApp?.risultato === 'non_momento' ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
   $('#scheda').hidden = false;
   disegnaEsito();
   $('#scheda').scrollTo(0, 0);
@@ -734,11 +754,11 @@ function disegnaEsito() {
     <div class="contenuto">
       <h2 style="margin-top:4px">Com'è andata con ${esc(nome)}?</h2>
       <p class="nota">Appuntamento di ${esc(dataEstesa(c.data))} alle ${esc(c.ora ?? '—')} · ${esc(indirizzo(c))}</p>
-      <label class="campo"><span>Detta com'è andata</span><textarea id="e-testo" rows="3" placeholder="«Non era il momento, richiamare tra 3 mesi» · «Venduto» · «Nessun interesse»…">${esc(e.testo)}</textarea></label>
       <div class="esiti esiti-app">
         ${Object.entries(RISULTATI).map(([k, v]) => `<button type="button" data-risultato="${k}" class="${e.risultato === k ? 'scelto' : ''}">${esc(v)}</button>`).join('')}
         <button type="button" data-risultato="spostato">Spostato</button>
       </div>
+      <label class="campo"><span>Dettagli (detta quello che vuoi ricordare)</span><textarea id="e-testo" rows="3" placeholder="«Ci vuole pensare col marito, ha un VK150» · «Richiamare tra 3 mesi»…">${esc(e.testo)}</textarea></label>
       ${e.risultato === 'non_momento' ? `
         <div class="campo"><span>Quando richiamare</span>
           <div class="filtri" id="e-mesi">${mesi.map((m) => `<button type="button" data-mesi="${m}" class="${e.richiamo === mesiDopo(new Date(), m) ? 'scelto' : ''}">Tra ${m} ${m === 1 ? 'mese' : 'mesi'}</button>`).join('')}</div>
@@ -756,13 +776,15 @@ function disegnaEsito() {
     const a = analizzaEsito(e.testo);
     if (a.spostato) { spostaDaEsito(c); return; }
     const prima = e.risultato;
-    if (a.risultato) e.risultato = a.risultato;
+    // prima il tasto, poi i dettagli (Simona 21/12): se Dani ha toccato un tasto, quello che detta va solo nei dettagli
+    if (a.risultato && !e.aMano) e.risultato = a.risultato;
     if (e.risultato === 'non_momento' && a.richiamo) e.richiamo = a.richiamo;
     if (e.risultato !== prima || a.richiamo) { disegnaEsito(); const t = $('#e-testo'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   });
   document.querySelectorAll('#scheda .esiti-app button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.risultato === 'spostato') { spostaDaEsito(c); return; }
     e.risultato = b.dataset.risultato;
+    e.aMano = true;
     if (e.risultato === 'non_momento' && !e.richiamo) e.richiamo = mesiDopo(new Date(), RICHIAMO_BASE_MESI);
     disegnaEsito();
   }));
@@ -800,10 +822,60 @@ async function salvaEsito(c) {
   });
 }
 
+// ---------------------------------------------------------------- calendario (Simona 21/12)
+// Un calendario vero in Agenda: il mese con i segni di ogni giorno; toccando un giorno, sotto, cosa è successo
+// o cosa c'è in programma, con gli esiti. Serve a ritrovare appuntamenti ed esiti anche oltre gli ultimi 7 giorni.
+function htmlCalendario(riga) {
+  const g = oggi();
+  const mese = stato.calMese ?? g.slice(0, 7);
+  const scelto = stato.calGiorno ?? g;
+  const segni = segniDelMese(stato.contatti, stato.posizioni, mese);
+  const [y, m] = mese.split('-').map(Number);
+  const casella = (d) => {
+    if (!d) return '<span class="cal-vuota"></span>';
+    const s = segni[d] ?? {};
+    const marchi = [
+      s.app && `<span class="s-app">${s.app}</span>`,
+      s.rip && `<span class="s-rip">${s.rip}</span>`,
+      s.ric && '<span class="s-ric">☎</span>',
+      s.venduti && '<span class="s-ven">€</span>',
+    ].filter(Boolean).join('');
+    const classi = [d === g && 'oggi', d === scelto && 'scelto', s.citofoni && 'lavorato'].filter(Boolean).join(' ');
+    return `<button type="button" data-cal-giorno="${d}" class="${classi}"><span class="n">${Number(d.slice(8))}</span><span class="segni">${marchi}</span></button>`;
+  };
+  const ev = eventiDelGiorno(stato.contatti, stato.posizioni, scelto);
+  const voci = [
+    ...ev.appuntamenti.map((c) => ({ tipo: 'appuntamento', contatto: c })),
+    ...ev.ripassi.map((c) => ({ tipo: 'ripasso', contatto: c })),
+    ...ev.richiami.map((c) => ({ tipo: 'richiamo', contatto: c })),
+  ];
+  const etichetta = scelto === g ? `Oggi · ${dataEstesa(scelto)}` : dataEstesa(scelto);
+  return `
+    <h2>Calendario</h2>
+    <div class="calendario" id="calendario">
+      <div class="cal-testa">
+        <button type="button" data-cal-mese="-1" aria-label="Mese prima">‹</button>
+        <b id="cal-mese">${NOMI_MESI[m - 1]} ${y}</b>
+        <button type="button" data-cal-mese="1" aria-label="Mese dopo">›</button>
+      </div>
+      <div class="cal-griglia">
+        ${INIZIALI.map((i) => `<span class="cal-iniz">${i}</span>`).join('')}
+        ${grigliaMese(mese).flat().map(casella).join('')}
+      </div>
+      <p class="nota cal-legenda"><span class="s-app">1</span> appuntamenti · <span class="s-rip">1</span> ripassi · <span class="s-ric">☎</span> richiami · <span class="s-ven">€</span> venduto</p>
+    </div>
+    <div class="giorno-titolo" id="cal-giorno">${esc(etichetta)}</div>
+    ${voci.length ? `<ul class="lista">${voci.map(riga).join('')}</ul>` : '<p class="vuoto">Niente in programma in questo giorno.</p>'}
+    ${ev.citofoni ? `<button type="button" class="menu-voce" data-cal-citofoni="${scelto}">${ev.citofoni} citofoni suonati questo giorno · vedi ›</button>` : ''}`;
+}
+
 // ---------------------------------------------------------------- agenda
 function htmlAgenda() {
   const g = oggi();
-  const voci = vociAgenda(stato.contatti, g);
+  // da domani: oggi è già sotto il calendario (Simona 21/12: "prossimi giorni dovrebbe partire da martedì")
+  // e senza il giorno scelto nel calendario, che è già lì sopra (Simona 21/12: scelto il 22, non deve ripetersi)
+  const scelto = stato.calGiorno ?? g;
+  const voci = vociAgenda(stato.contatti, addDays(g, 1)).filter((v) => v.data !== scelto);
   const gruppi = raggruppaPerGiorno(voci);
   const sospesi = stato.contatti.filter((c) => !c.confermato).sort((a, b) => a.creato.localeCompare(b.creato));
   const fissare = daFissare(stato.contatti);
@@ -812,6 +884,7 @@ function htmlAgenda() {
     const c = v.contatto;
     const ora = v.tipo === 'richiamo' ? '☎' : (c.ora ? (c.oraTipo && c.oraTipo !== 'esatta' ? `${c.oraTipo === 'dopo' ? '>' : '~'}${c.ora}` : c.ora) : '—');
     const sotto = [
+      v.tipo !== 'richiamo' && c.esitoApp ? [RISULTATI[c.esitoApp.risultato], c.esitoApp.motivo].filter(Boolean).join(' · ') : null,
       v.tipo === 'richiamo' ? (c.richiamo?.dopoDimostrazione ? `dimostrazione del ${dataBreve(c.data)}` : `appuntamento ${dataBreve(c.data)}${c.ora ? ' ' + c.ora : ''}`) : null,
       v.tipo === 'richiamo' ? c.esitoApp?.motivo : null,
       indirizzo(c), c.telefono, c.pretesto, c.modello, c.note,
@@ -832,8 +905,9 @@ function htmlAgenda() {
       <span class="sotto">${esc([dataBreve(c.data), indirizzo(c)].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`;
   }
   if (sospesi.length) h += `<h2 style="color:var(--rosso)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
+  h += htmlCalendario(riga);
   h += '<h2>Prossimi giorni</h2>';
-  if (!gruppi.length) h += '<p class="vuoto">Nessun appuntamento in agenda.</p>';
+  if (!gruppi.length) h += `<p class="vuoto">${scelto > g ? 'Nessun altro appuntamento in agenda.' : 'Nessun appuntamento in agenda.'}</p>`;
   for (const [data, vv] of gruppi) {
     const etichetta = data === g ? `Oggi · ${dataEstesa(data)}` : data === addDays(g, 1) ? `Domani · ${dataEstesa(data)}` : dataEstesa(data);
     h += `<div class="giorno-titolo ${data === g ? 'oggi' : ''}">${esc(etichetta)}</div><ul class="lista">${vv.map(riga).join('')}</ul>`;
