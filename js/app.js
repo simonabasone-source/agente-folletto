@@ -13,7 +13,7 @@ import * as push from './push.js';
 import { daAggiornare, analizzaEsito, RISULTATI, RICHIAMO_BASE_MESI, mesiDopo } from './esito.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.12.0 (Step 2)';
+const VERSIONE_APP = '1.12.1 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -359,7 +359,7 @@ function rigaContatto(c, sinistra, { senzaIndirizzo = false, nelCondominio = fal
   const quando = (c.esito === 'appuntamento' || c.esito === 'ripassare')
     ? (c.daFissare || !c.data ? 'da fissare' : `${dataBreve(c.data)}${c.ora ? ' ' + prefissoOra(c.oraTipo) + c.ora : ''}`)
     : '';
-  const sotto = [c.esitoApp && RISULTATI[c.esitoApp.risultato], quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
+  const sotto = [c.esitoApp && RISULTATI[c.esitoApp.risultato], c.esitoApp?.motivo, quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
   return `<li class="e-${c.esito}${c.confermato ? '' : ' da-confermare'}${nelCondominio ? ' in-condominio' : ''}"><button data-id="${c.id}">
       <span class="ora">${esc(sinistra)}</span>
       <span><span class="nome">${soloCivico(c) ? '' : esc(c.identificativo || '?')}</span> <span class="badge b-${c.esito}">${ETICHETTA[c.esito]}</span>${c.confermato ? '' : ' <span class="badge b-null">da confermare</span>'}</span>
@@ -575,6 +575,7 @@ function disegnaScheda() {
     bozza.modello && `<span>Ha ${esc(bozza.modello)}</span>`,
     bozza.concorrente && `<span>Ha ${esc(bozza.concorrente)}</span>`,
     bozza.richiamo?.data && `<span>Richiamare ${esc(dataBreve(bozza.richiamo.data))}</span>`,
+    bozza.esitoApp && `<span><b>${esc(RISULTATI[bozza.esitoApp.risultato] ?? '')}</b>${bozza.esitoApp.motivo ? ' · ' + esc(bozza.esitoApp.motivo) : ''}</span>`,
   ].filter(Boolean).join('');
   const rimasti = stato.coda.filter((id) => id !== bozza.id).length;
 
@@ -713,7 +714,7 @@ function apriEsitoDaId(id) {
 
 function apriEsito(c) {
   if (!$('#scheda').hidden && !esitoAperto) return; // c'è già una scheda di conferma aperta: non la si chiude
-  esitoAperto = { id: c.id, risultato: c.esitoApp?.risultato ?? null, richiamo: c.esitoApp?.risultato === 'non_momento' ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
+  esitoAperto = { id: c.id, aMano: !!c.esitoApp, risultato: c.esitoApp?.risultato ?? null, richiamo: c.esitoApp?.risultato === 'non_momento' ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
   $('#scheda').hidden = false;
   disegnaEsito();
   $('#scheda').scrollTo(0, 0);
@@ -734,11 +735,11 @@ function disegnaEsito() {
     <div class="contenuto">
       <h2 style="margin-top:4px">Com'è andata con ${esc(nome)}?</h2>
       <p class="nota">Appuntamento di ${esc(dataEstesa(c.data))} alle ${esc(c.ora ?? '—')} · ${esc(indirizzo(c))}</p>
-      <label class="campo"><span>Detta com'è andata</span><textarea id="e-testo" rows="3" placeholder="«Non era il momento, richiamare tra 3 mesi» · «Venduto» · «Nessun interesse»…">${esc(e.testo)}</textarea></label>
       <div class="esiti esiti-app">
         ${Object.entries(RISULTATI).map(([k, v]) => `<button type="button" data-risultato="${k}" class="${e.risultato === k ? 'scelto' : ''}">${esc(v)}</button>`).join('')}
         <button type="button" data-risultato="spostato">Spostato</button>
       </div>
+      <label class="campo"><span>Dettagli (detta quello che vuoi ricordare)</span><textarea id="e-testo" rows="3" placeholder="«Ci vuole pensare col marito, ha un VK150» · «Richiamare tra 3 mesi»…">${esc(e.testo)}</textarea></label>
       ${e.risultato === 'non_momento' ? `
         <div class="campo"><span>Quando richiamare</span>
           <div class="filtri" id="e-mesi">${mesi.map((m) => `<button type="button" data-mesi="${m}" class="${e.richiamo === mesiDopo(new Date(), m) ? 'scelto' : ''}">Tra ${m} ${m === 1 ? 'mese' : 'mesi'}</button>`).join('')}</div>
@@ -756,13 +757,15 @@ function disegnaEsito() {
     const a = analizzaEsito(e.testo);
     if (a.spostato) { spostaDaEsito(c); return; }
     const prima = e.risultato;
-    if (a.risultato) e.risultato = a.risultato;
+    // prima il tasto, poi i dettagli (Simona 21/12): se Dani ha toccato un tasto, quello che detta va solo nei dettagli
+    if (a.risultato && !e.aMano) e.risultato = a.risultato;
     if (e.risultato === 'non_momento' && a.richiamo) e.richiamo = a.richiamo;
     if (e.risultato !== prima || a.richiamo) { disegnaEsito(); const t = $('#e-testo'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   });
   document.querySelectorAll('#scheda .esiti-app button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.risultato === 'spostato') { spostaDaEsito(c); return; }
     e.risultato = b.dataset.risultato;
+    e.aMano = true;
     if (e.risultato === 'non_momento' && !e.richiamo) e.richiamo = mesiDopo(new Date(), RICHIAMO_BASE_MESI);
     disegnaEsito();
   }));

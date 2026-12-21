@@ -15,6 +15,7 @@ export const RISULTATI = {
   non_momento: 'Non era il momento',
   dimostrativo: 'Dimostrativo / offerta',
   non_fatto: 'Non fatto',
+  altro: 'Altro', // Simona 21/12: "le persone sono strane, può succedere qualsiasi cosa" → si spiega nei dettagli
 };
 
 // Quando Dani dice solo "non era il momento", senza dire quando richiamare.

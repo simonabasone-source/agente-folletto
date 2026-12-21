@@ -68,3 +68,7 @@ test('"Da aggiornare": appuntamenti passati da 2 ore, senza esito, dal più vecc
 test('"non era il momento" senza dire quando → richiamo di base tra 6 mesi (scelta di Dani 21/12)', () => {
   assert.equal(RICHIAMO_BASE_MESI, 6);
 });
+
+test('c\'è anche il tasto "Altro" (Simona 21/12)', () => {
+  assert.equal(RISULTATI.altro, 'Altro');
+});

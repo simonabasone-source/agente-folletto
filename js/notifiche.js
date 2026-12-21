@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.12.1',
+    righe: [
+      '"Com\'è andata?": prima tocca il tasto (c\'è anche "Altro"), poi detta i dettagli sotto.',
+      'Le note dell\'appuntamento si vedono anche nella lista e nella scheda del cliente.',
+    ],
+  },
+  {
     versione: '1.12.0',
     righe: [
       'Novità: 2 ore dopo ogni appuntamento l\'app ti chiede "Com\'è andata?". Detta l\'esito o tocca un tasto.',
