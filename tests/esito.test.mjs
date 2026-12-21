@@ -1,0 +1,66 @@
+// Step 2 — "Com'è andata?" dopo un appuntamento (js/esito.js). Frasi di esempio dalle risposte di Dani del 21/12.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { analizzaEsito, dataRichiamo, daAggiornare, quandoChiedere, mesiDopo, RISULTATI } from '../js/esito.js';
+
+const lun = (h, m = 0) => new Date(2026, 11, 21, h, m);
+const app = (id, data, ora, extra = {}) => ({ id, esito: 'appuntamento', data, ora, confermato: true, identificativo: id, ...extra });
+
+test('esito: "venduto" e simili', () => {
+  for (const f of ['Rossi venduto 2640 euro 48 rate da 55 consegna 15 gennaio', 'venduto', 'ha preso il Folletto', 'contratto firmato']) {
+    assert.equal(analizzaEsito(f, lun(17)).risultato, 'venduto', f);
+  }
+});
+
+test('esito: dimostrazione senza vendita, tre casi diversi (Dani 21/12)', () => {
+  assert.equal(analizzaEsito('dimostrazione nessun interesse, ha appena comprato un aspirapolvere', lun(17)).risultato, 'nessun_interesse');
+  assert.equal(analizzaEsito('non interessato', lun(17)).risultato, 'nessun_interesse');
+  assert.equal(analizzaEsito('non era il momento, richiamare tra 3 mesi', lun(17)).risultato, 'non_momento');
+  assert.equal(analizzaEsito('ci vuole pensare col marito', lun(17)).risultato, 'non_momento');
+  assert.equal(analizzaEsito('interessata al dimostrativo', lun(17)).risultato, 'dimostrativo');
+  assert.equal(analizzaEsito('aspetta un\'offerta', lun(17)).risultato, 'dimostrativo');
+});
+
+test('esito: "tra 3 mesi" → data del richiamo calcolata dal giorno in cui si detta', () => {
+  assert.equal(analizzaEsito('non era il momento richiamare tra 3 mesi', lun(17)).richiamo, '2027-03-21');
+  assert.equal(analizzaEsito('non era il momento, risentirci fra due settimane', lun(17)).richiamo, '2027-01-04');
+  assert.equal(analizzaEsito('non era il momento', lun(17)).richiamo, null, 'senza periodo: lo sceglie Dani nella scheda');
+  assert.equal(dataRichiamo('tra un anno', lun(17)), '2027-12-21');
+  assert.equal(dataRichiamo('tra 10 giorni', lun(17)), '2026-12-31');
+  assert.equal(mesiDopo(new Date(2027, 0, 31), 1), '2027-02-28', '31 gennaio + 1 mese = 28 febbraio, non 3 marzo');
+});
+
+test('esito: "ha appena comprato un aspirapolvere" o "non ho venduto" NON sono vendite', () => {
+  assert.equal(analizzaEsito('nessun interesse, ha appena comprato un aspirapolvere', lun(17)).risultato, 'nessun_interesse');
+  assert.equal(analizzaEsito('non ho venduto, non era il momento', lun(17)).risultato, 'non_momento');
+  assert.equal(analizzaEsito('dimostrazione fatta ma non venduto, nessun interesse', lun(17)).risultato, 'nessun_interesse');
+});
+
+test('esito: non fatto / spostato', () => {
+  assert.equal(analizzaEsito('non c\'era nessuno', lun(17)).risultato, 'non_fatto');
+  assert.equal(analizzaEsito('annullato, la signora stava male', lun(17)).risultato, 'non_fatto');
+  const s = analizzaEsito('Rossi spostato a giovedì alle 18', lun(17));
+  assert.equal(s.spostato, true);
+  assert.equal(s.risultato, null);
+});
+
+test('esito: frase senza esito riconoscibile → nessun esito (lo sceglie Dani con un tasto)', () => {
+  assert.deepEqual(analizzaEsito('boh vediamo', lun(17)), { risultato: null, spostato: false, richiamo: null });
+});
+
+test('"Com\'è andata?" 2 ore dopo l\'appuntamento, solo se manca l\'esito', () => {
+  assert.equal(quandoChiedere(app('a', '2026-12-21', '15:00')), lun(17).getTime());
+  assert.equal(quandoChiedere(app('a', '2026-12-21', '15:00', { esitoApp: { risultato: 'venduto' } })), null);
+  assert.equal(quandoChiedere(app('a', '2026-12-28', '15:00', { daFissare: true })), null);
+  assert.equal(quandoChiedere({ id: 'r', esito: 'ripassare', data: '2026-12-21', ora: '15:00' }), null, 'i ripassi non sono appuntamenti');
+});
+
+test('"Da aggiornare": appuntamenti passati da 2 ore, senza esito, dal più vecchio', () => {
+  const contatti = [
+    app('oggi15', '2026-12-21', '15:00'), app('ieri10', '2026-12-20', '10:00'),
+    app('tra-poco', '2026-12-21', '16:30'), app('fatto', '2026-12-20', '9:00', { esitoApp: { risultato: 'venduto' } }),
+    app('sospeso', '2026-12-20', '9:00', { confermato: false }),
+  ];
+  assert.deepEqual(daAggiornare(contatti, lun(17, 30)).map((c) => c.id), ['ieri10', 'oggi15']);
+  assert.ok(RISULTATI.non_momento);
+});

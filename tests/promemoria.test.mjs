@@ -4,13 +4,16 @@ import assert from 'node:assert/strict';
 import { promemoriaDaProgrammare, quandoAvvisare, istante, ANTICIPO_MINUTI, MAX_PROMEMORIA } from '../js/promemoria.js';
 import '../js/testo-notifica.js';
 
+// solo gli avvisi "1 ora prima" (dal 1.12.0 l'elenco contiene anche "Com'è andata?" e i richiami)
+const soloAvvisi = (l) => l.filter((p) => p.tipo === 'appuntamento' || p.tipo === 'ripasso');
+
 const { testoNotifica } = globalThis;
 const lun = (h, m = 0) => new Date(2026, 11, 21, h, m); // lunedì 21/12/2026
 
 const app = (id, data, ora, extra = {}) => ({ id, esito: 'appuntamento', data, ora, identificativo: 'Rossi', via: 'Via Po', civico: '12', comune: 'Stradella', ...extra });
 
 test('appuntamento alle 15:00 → promemoria alle 14:00 (1 ora prima, scelta di Dani) col codice casuale del contatto', () => {
-  const l = promemoriaDaProgrammare([app('a1b2', '2026-12-21', '15:00')], 0, lun(10));
+  const l = soloAvvisi(promemoriaDaProgrammare([app('a1b2', '2026-12-21', '15:00')], 0, lun(10)));
   assert.equal(ANTICIPO_MINUTI, 60);
   assert.deepEqual(l, [{ codice: 'a1b2', tipo: 'appuntamento', quando: lun(14).getTime() }]);
 });
@@ -37,7 +40,7 @@ test('ripasso con l\'ora sì; senza ora, da fissare, assenti e non interessati n
 test('promemoria già passati (o entro un minuto) non si mandano', () => {
   const contatti = [app('passato', '2026-12-21', '9:00'), app('tra-poco', '2026-12-21', '11:00'), app('giusto', '2026-12-21', '11:02')];
   // alle 10:00 il promemoria delle 11:00 (avviso 10:00) è già scaduto; quello delle 11:02 (avviso 10:02) va
-  assert.deepEqual(promemoriaDaProgrammare(contatti, 0, lun(10)).map((p) => p.codice), ['giusto']);
+  assert.deepEqual(soloAvvisi(promemoriaDaProgrammare(contatti, 0, lun(10))).map((p) => p.codice), ['giusto']);
 });
 
 test('frasi da mandare: alle 19:30 di oggi, solo se ce ne sono', () => {
@@ -54,7 +57,7 @@ test('frasi ancora da mandare dopo le 19:30 → domani alle 19:30', () => {
 
 test('elenco in ordine di ora, entro 30 giorni, al massimo 250', () => {
   const contatti = [app('b', '2026-12-23', '9:00'), app('a', '2026-12-22', '9:00'), app('lontano', '2027-02-15', '9:00')];
-  assert.deepEqual(promemoriaDaProgrammare(contatti, 0, lun(10)).map((p) => p.codice), ['a', 'b']);
+  assert.deepEqual(soloAvvisi(promemoriaDaProgrammare(contatti, 0, lun(10))).map((p) => p.codice), ['a', 'b']);
   const tanti = Array.from({ length: 300 }, (_, i) => app(`c${i}`, '2026-12-24', `${8 + (i % 10)}:${String(i % 60).padStart(2, '0')}`));
   assert.equal(promemoriaDaProgrammare(tanti, 0, lun(10)).length, MAX_PROMEMORIA);
 });
@@ -109,4 +112,33 @@ test('notifica di prova e messaggio sconosciuto: sempre un testo (Chrome vuole u
 
 test('istante: ora locale del telefono', () => {
   assert.equal(istante('2026-12-21', '15:00'), lun(15).getTime());
+});
+
+// ------------------------------------------------------------ Step 2 (1.12.0)
+test('Step 2: "Com\'è andata?" 2 ore dopo l\'appuntamento, solo se l\'esito non è segnato', () => {
+  const l = promemoriaDaProgrammare([app('a1', '2026-12-21', '15:00'), app('a2', '2026-12-21', '16:00', { esitoApp: { risultato: 'venduto' } })], 0, lun(10));
+  assert.deepEqual(l.filter((p) => p.tipo === 'esito'), [{ codice: 'a1', tipo: 'esito', quando: lun(17).getTime() }]);
+});
+
+test('Step 2: richiamo alle 9 del giorno del richiamo (anche quello "una settimana prima")', () => {
+  const c = { id: 'r1', esito: 'appuntamento', data: '2026-12-10', ora: '15:00', esitoApp: { risultato: 'non_momento' }, richiamo: { data: '2027-01-11' } };
+  const l = promemoriaDaProgrammare([c], 0, lun(10));
+  assert.deepEqual(l, [{ codice: 'r1', tipo: 'richiamo', quando: new Date(2027, 0, 11, 9, 0).getTime() }]);
+  const lontano = { ...c, richiamo: { data: '2027-06-21' } };
+  assert.deepEqual(promemoriaDaProgrammare([lontano], 0, lun(10)), [], 'oltre 30 giorni arriva con le sincronizzazioni dei giorni dopo');
+});
+
+test('notifica "Com\'è andata?": nome, ora e indirizzo letti dal telefono', () => {
+  const c = app('a1', '2026-12-21', '15:00');
+  assert.deepEqual(testoNotifica({ tipo: 'esito', codice: 'a1', quando: lun(17).getTime() }, c, 0, 60),
+    { titolo: 'Com\'è andata con Rossi?', corpo: 'Appuntamento delle 15:00 · Via Po 12, Stradella. Tocca e detta l\'esito.', tag: 'esito-a1' });
+  assert.equal(testoNotifica({ tipo: 'esito', codice: 'a1' }, { ...c, esitoApp: { risultato: 'venduto' } }, 0, 60).titolo, 'Rossi: esito già segnato');
+  assert.equal(testoNotifica({ tipo: 'esito', codice: 'a1' }, null, 0, 60).titolo, 'Promemoria cambiato');
+});
+
+test('notifica richiamo: "Da richiamare oggi: Rossi" con telefono e motivo', () => {
+  const c = app('a1', '2026-12-10', '15:00', { telefono: '333 1234567', richiamo: { data: '2027-03-21' }, esitoApp: { risultato: 'non_momento', motivo: 'ci vuole pensare col marito' } });
+  const t = testoNotifica({ tipo: 'richiamo', codice: 'a1' }, c, 0, 60);
+  assert.equal(t.titolo, 'Da richiamare oggi: Rossi');
+  assert.equal(t.corpo, '333 1234567 · Via Po 12, Stradella · ci vuole pensare col marito');
 });

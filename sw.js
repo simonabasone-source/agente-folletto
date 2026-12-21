@@ -1,6 +1,6 @@
 // Service worker: tiene l'app disponibile anche senza internet.
 // Cambia VERSIONE a ogni rilascio, così il telefono scarica i file nuovi.
-const VERSIONE = 'folletto-v1.11.0';
+const VERSIONE = 'folletto-v1.12.0';
 importScripts('./js/testo-notifica.js');
 const FILE = [
   './',
@@ -20,6 +20,7 @@ const FILE = [
   './js/push.js',
   './js/push-config.js',
   './js/testo-notifica.js',
+  './js/esito.js',
   './js/parser/index.js',
   './js/parser/dates.js',
   './js/parser/normalize.js',
@@ -100,15 +101,22 @@ self.addEventListener('push', (e) => {
     icon: './icons/icon-192.png',
     badge: './icons/icon-192.png',
     vibrate: [300, 150, 300, 150, 300],
-    data: { tipo: msg.tipo ?? null },
+    data: { tipo: msg.tipo ?? null, codice: msg.codice ?? null },
   })));
 });
 
 // tocco sulla notifica: apre l'app (o la porta davanti se è già aperta)
+// "Com'è andata?" (Step 2): il tocco apre direttamente la scheda dell'esito di quell'appuntamento
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const d = e.notification.data || {};
+  const apri = d.tipo === 'esito' && d.codice ? { apri: 'esito', id: d.codice } : null;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((finestre) => {
     const qui = finestre.find((f) => f.url.startsWith(self.registration.scope));
-    return qui ? qui.focus() : self.clients.openWindow('./');
+    if (qui) {
+      if (apri) qui.postMessage(apri);
+      return qui.focus();
+    }
+    return self.clients.openWindow(apri ? `./?esito=${encodeURIComponent(apri.id)}` : './');
   }));
 });

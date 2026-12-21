@@ -98,9 +98,9 @@ test('iscrizione e promemoria: il servizio salva solo codice, tipo e ora', async
   assert.equal((await gestisci(richiesta('/iscrivi', { dispositivo: 'd1', abbonamento: tel.abbonamento }), env)).status, 200);
   const r = await gestisci(richiesta('/promemoria', { dispositivo: 'd1', promemoria: [
     { codice: 'c1', tipo: 'appuntamento', quando: 1000, cognome: 'Rossi', via: 'Via Po' },
-    { codice: 'c2', tipo: 'boh', quando: 2000 },
+    { codice: 'c2', tipo: 'Tipo Sbagliato!', quando: 2000 },
   ] }), env);
-  assert.equal((await r.json()).promemoria, 1);
+  assert.equal((await r.json()).promemoria, 1, 'un tipo scritto male si scarta');
   const salvato = env.NOTIFICHE.m.get('tel:d1');
   assert.ok(!salvato.includes('Rossi') && !salvato.includes('Via Po'), 'niente dati del cliente nel servizio');
   assert.deepEqual(voceTel(env, 'd1').promemoria, [{ codice: 'c1', tipo: 'appuntamento', quando: 1000 }]);
@@ -224,4 +224,9 @@ test('prova con l\'iscrizione dentro: funziona anche subito dopo l\'attivazione'
   const f = fetchFinto();
   const r = await (await gestisci(richiesta('/prova', { dispositivo: 'd1', abbonamento: t.abbonamento }), env, f)).json();
   assert.equal(r.ok, true);
+});
+
+test('1.12.0: tipi nuovi (esito, richiamo) accettati senza cambiare il servizio', () => {
+  const l = promemoriaPuliti([{ codice: 'a', tipo: 'esito', quando: 1 }, { codice: 'b', tipo: 'richiamo', quando: 2 }, { codice: 'c', tipo: 'x'.repeat(21), quando: 3 }]);
+  assert.deepEqual(l.map((p) => p.tipo), ['esito', 'richiamo']);
 });
