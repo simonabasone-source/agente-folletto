@@ -5,14 +5,14 @@ import * as db from './db.js';
 import { statistiche, riepilogoCondominio, testoRiepilogoCondominio, riepilogoVia } from './stats.js';
 import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno, appuntamentiDelGiorno } from './agenda.js';
 import { istantanea, differenze, parti, nuovaSegnalazione } from './segnalazioni.js';
-import { raggruppaPerVia, chiaveVia, giorniRecenti } from './raggruppa.js';
+import { raggruppaPerVia, chiaveVia, giorniRecenti, filtraGruppi } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { promemoriaDaProgrammare, ANTICIPO_MINUTI, ORA_FRASI } from './promemoria.js';
 import * as push from './push.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.10.0 (Step 1)';
+const VERSIONE_APP = '1.11.0 (Step 1)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -25,6 +25,7 @@ const stato = {
   dettaglioNumeri: false,
   tendine: {}, // chiave via -> aperta/chiusa scelta da Dani
   giornoVisto: null, // null = oggi; altrimenti un giorno precedente scelto con i tasti sopra la lista
+  filtro: 'tutti', // filtri per tipo sopra la lista (Dani 04/12): tutti | assente | non_interessato | appuntamento | ripassare
   notifiche: [], // campanella: {id, tipo, titolo, righe, quando, letta}
   protetto: false,
   errori: [], // errori dell'app da mandare a Simona (Simona 01/12)
@@ -223,6 +224,7 @@ function htmlGiro() {
       <p class="aiuto">«Civico 12 Rossi assente» · «Adesso via Roma» · «Civico 30 condominio 12 campanelli»</p>
     </div>
     <div class="giorni" id="giorni"></div>
+    <div class="filtri" id="filtri"></div>
     <h2 id="titolo-lista">Oggi</h2>
     <div id="lista-oggi"></div>`;
 }
@@ -241,7 +243,18 @@ function collegaGiro() {
     stato.giornoVisto = b.dataset.giorno === oggi() ? null : b.dataset.giorno;
     aggiornaGiro();
   });
+  $('#filtri').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-filtro]');
+    if (!b) return;
+    // toccare di nuovo il filtro scelto torna a "Tutti"
+    stato.filtro = b.dataset.filtro === stato.filtro ? 'tutti' : b.dataset.filtro;
+    aggiornaGiro();
+  });
 }
+
+const NOME_FILTRO = { tutti: 'Tutti', assente: 'Assenti', non_interessato: 'Non interessati', appuntamento: 'Appuntamenti', ripassare: 'Ripassi' };
+// sui tasti nomi corti come nei contatori in alto: così stanno tutti sullo schermo, senza scorrere di lato
+const TASTO_FILTRO = { tutti: 'Tutti', assente: 'Assenti', non_interessato: 'Non int.', appuntamento: 'Appuntam.', ripassare: 'Ripassi' };
 
 function etichettaGiorno(g) {
   const o = oggi();
@@ -260,8 +273,15 @@ function aggiornaGiro() {
   $('#giorni').innerHTML = giorni.length > 1
     ? giorni.map((g) => `<button type="button" data-giorno="${g}" class="${g === giorno ? 'scelto' : ''}">${esc(etichettaGiorno(g))}</button>`).join('')
     : '';
-  $('#titolo-lista').textContent = passato ? `${etichettaGiorno(giorno) === 'Ieri' ? 'Ieri · ' : ''}${dataEstesa(giorno)}` : 'Oggi';
+  const titoloGiorno = passato ? `${etichettaGiorno(giorno) === 'Ieri' ? 'Ieri · ' : ''}${dataEstesa(giorno)}` : 'Oggi';
+  const filtro = stato.filtro ?? 'tutti';
+  $('#titolo-lista').textContent = filtro === 'tutti' ? titoloGiorno : `${titoloGiorno} · solo ${NOME_FILTRO[filtro].toLowerCase()}`;
   const s = statistiche(stato.posizioni, stato.contatti, giorno);
+  // numeri dei filtri = stessi numeri dei contatori in alto (gli assenti contano anche i campanelli dei condomini senza esito)
+  const numeroFiltro = { tutti: s.campanelli, assente: s.assenti, non_interessato: s.nonInteressati, appuntamento: s.appuntamenti, ripassare: s.ripassi };
+  $('#filtri').innerHTML = s.campanelli
+    ? Object.keys(NOME_FILTRO).map((f) => `<button type="button" data-filtro="${f}" class="${f === filtro ? 'scelto' : ''}">${TASTO_FILTRO[f]} <b>${numeroFiltro[f]}</b></button>`).join('')
+    : '';
   $('#contatori').innerHTML = `
     <button><b>${s.campanelli}</b><span>Campanelli</span></button>
     <button><b>${s.appuntamenti}</b><span>Appuntam.</span></button>
@@ -271,10 +291,12 @@ function aggiornaGiro() {
     ? `<div class="dettaglio-num">Parlato con <b>${s.parlati}</b> · Assenti <b>${s.assenti}</b>${s.daConfermare ? ` · <span style="color:var(--rosso)">Da confermare <b>${s.daConfermare}</b></span>` : ''}</div>`
     : '';
   const condominiOggi = stato.posizioni.filter((p) => p.giorno === giorno && p.sottotipo === 'condominio');
-  const gruppi = raggruppaPerVia(stato.contatti.filter((c) => c.giorno === giorno), condominiOggi);
+  const tuttiGruppi = raggruppaPerVia(stato.contatti.filter((c) => c.giorno === giorno), condominiOggi);
+  const senzaEsito = (p) => riepilogoCondominio(p, stato.contatti).tot - stato.contatti.filter((c) => c.condominioId === p.id).length;
+  const gruppi = filtraGruppi(tuttiGruppi, filtro, senzaEsito);
   const qui = chiaveVia(stato.ctx.comune, stato.ctx.via);
   // giorno passato: in cima gli appuntamenti e i ripassi fissati per quel giorno (Dani 04/12)
-  const delGiorno = passato ? appuntamentiDelGiorno(stato.contatti, giorno) : [];
+  const delGiorno = passato && filtro === 'tutti' ? appuntamentiDelGiorno(stato.contatti, giorno) : [];
   const sezioneApp = delGiorno.length
     ? `<div class="giorno-titolo sezione-giorno" id="app-del-giorno">Appuntamenti e ripassi di questo giorno (${delGiorno.length})</div>
        <ul class="lista">${delGiorno.map((c) => rigaContatto(c, c.ora ?? '—')).join('')}</ul>
@@ -282,7 +304,8 @@ function aggiornaGiro() {
     : '';
   $('#lista-oggi').innerHTML = sezioneApp + (gruppi.length
     ? gruppi.map((g) => {
-      const aperta = stato.tendine[g.chiave] ?? (g.chiave === qui);
+      // con un filtro scelto le vie si aprono tutte: Dani vuole vedere subito le righe di quel tipo
+      const aperta = filtro !== 'tutti' || (stato.tendine[g.chiave] ?? (g.chiave === qui));
       const n = g.conteggi;
       const rv = riepilogoVia(g.contatti, g.condomini);
       const nc = g.condomini.length;
@@ -298,7 +321,7 @@ function aggiornaGiro() {
     : rigaContatto(r.contatto, r.contatto.civico ?? '–', { senzaIndirizzo: true }))).join('')}</ul>
       </details>`;
     }).join('')
-    : `<p class="vuoto">${passato ? 'Nessun citofono in questo giorno.' : 'Ancora nessun citofono oggi.'}</p>`);
+    : `<p class="vuoto">${filtro !== 'tutti' && tuttiGruppi.length ? `Nessun citofono «${NOME_FILTRO[filtro].toLowerCase()}» in questo giorno.` : passato ? 'Nessun citofono in questo giorno.' : 'Ancora nessun citofono oggi.'}</p>`);
 }
 
 function rigaCondominio(p) {
@@ -421,6 +444,7 @@ async function salvaDettatura() {
 
   ta.value = '';
   stato.giornoVisto = null; // quello che detta va sempre in oggi: si torna a oggi per vederlo
+  stato.filtro = 'tutti'; // e si torna a vedere tutto, così la riga appena dettata si vede sempre
   aggiornaGiro();
 
   if (stato.coda.length) {

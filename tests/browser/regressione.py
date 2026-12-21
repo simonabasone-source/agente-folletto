@@ -589,6 +589,7 @@ async def main():
         verifica('Annulla dopo la tastiera chiusa: Civico 3 torna assente', esito == 'assente', esito)
         await ctx2.close()
 
+        await prove_filtri(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
         await b.close()
     srv.shutdown()
@@ -596,6 +597,51 @@ async def main():
     falliti = [r for r in RISULTATI if not r[1]]
     print(f'\n{len(RISULTATI) - len(falliti)}/{len(RISULTATI)} prove superate')
     sys.exit(1 if falliti else 0)
+
+
+async def prove_filtri(b, url, errori):
+    print('Filtri per tipo sopra la lista (richiesta di Dani 04/12, v1.11.0)')
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = '';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    for frase in ['Adesso Stradella via Po', 'Civico 1 Rossi assente', 'Civico 2 Bianchi non interessato',
+                  'Civico 3 Verdi appuntamento domani alle 15', 'Adesso Stradella via Roma', 'Civico 5 Neri assente',
+                  'Civico 6 Gialli ripassare domani alle 18']:
+        await detta(pg, frase)
+
+    async def visibili():
+        return await pg.evaluate("""[...document.querySelectorAll('#lista-oggi button[data-id] .nome')]
+          .filter((n) => n.offsetParent !== null).map((n) => n.textContent.trim())""")
+
+    testi = await pg.evaluate("[...document.querySelectorAll('#filtri button')].map((b) => b.textContent.trim())")
+    verifica('filtri con i numeri del giorno: Tutti 5 · Assenti 2 · Non int. 1 · Appuntam. 1 · Ripassi 1',
+             testi == ['Tutti 5', 'Assenti 2', 'Non int. 1', 'Appuntam. 1', 'Ripassi 1'], testi)
+    fuori = await pg.evaluate("""[...document.querySelectorAll('#filtri button')].filter((b) => {
+      const r = b.getBoundingClientRect(); return r.left < 0 || r.right > window.innerWidth; }).length""")
+    verifica('i 5 tasti dei filtri stanno tutti sullo schermo, senza scorrere di lato (guanti)', fuori == 0, fuori)
+    await pg.click('#filtri button[data-filtro="appuntamento"]'); await pg.wait_for_timeout(150)
+    verifica('"Appuntamenti": solo Verdi', await visibili() == ['Verdi'], await visibili())
+    titolo = await pg.text_content('#titolo-lista')
+    verifica('il titolo dice "solo appuntamenti"', 'solo appuntamenti' in titolo, titolo)
+    verifica('"Appuntamenti": la via senza appuntamenti sparisce', await pg.locator('#lista-oggi details.via').count() == 1)
+    await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
+    verifica('"Assenti": Rossi e Neri, anche se la via Po era chiusa', sorted(await visibili()) == ['Neri', 'Rossi'], await visibili())
+    await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
+    verifica('toccare di nuovo "Assenti" torna a Tutti', await pg.evaluate("document.querySelector('#filtri button.scelto').dataset.filtro") == 'tutti')
+    await pg.click('#filtri button[data-filtro="ripassare"]'); await pg.wait_for_timeout(150)
+    await detta(pg, 'Civico 7 Viola assente')
+    verifica('dettando si torna a Tutti e la riga nuova si vede', 'Viola' in await visibili()
+             and await pg.evaluate("document.querySelector('#filtri button.scelto').dataset.filtro") == 'tutti', await visibili())
+    await detta(pg, 'Civico 30 condominio 4 campanelli')
+    await detta(pg, 'Russo non interessato')
+    await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
+    verifica('"Assenti": compare il condominio con i campanelli senza esito', await pg.locator('#lista-oggi button[data-condo]').count() == 1)
+    verifica('"Assenti": nel condominio non compare Russo (non interessato)', 'Russo' not in await visibili(), await visibili())
+    await pg.click('#filtri button[data-filtro="non_interessato"]'); await pg.wait_for_timeout(150)
+    verifica('"Non interessati": Bianchi e Russo', sorted(await visibili()) == ['Bianchi', 'Russo'], await visibili())
+    await ctx.close()
 
 
 SERVIZIO_FINTO = 'https://notifiche.prova.invalid'

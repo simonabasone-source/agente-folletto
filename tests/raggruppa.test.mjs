@@ -78,3 +78,38 @@ test('appuntamenti del giorno (Dani 04/12): quelli fissati per quel giorno, dett
   assert.deepEqual(appuntamentiDelGiorno(contatti, '2026-12-03').map((c) => c.id), ['b', 'a', 'c']);
   assert.deepEqual(appuntamentiDelGiorno(contatti, '2026-12-05'), []);
 });
+
+// ---------------------------------------------------------------- filtri per tipo (Dani 04/12)
+import { filtraGruppi, FILTRI } from '../js/raggruppa.js';
+
+const cF = (id, via, esito, extra = {}) => ({ id, comune: 'Stradella', via, esito, civico: id, creato: `2026-12-21T10:0${id}`, giorno: '2026-12-21', ...extra });
+
+test('filtri: "Appuntamenti" tiene solo gli appuntamenti; le vie senza appuntamenti spariscono', () => {
+  const gruppi = raggruppaPerVia([cF('1', 'Via Po', 'assente'), cF('2', 'Via Po', 'appuntamento'), cF('3', 'Via Roma', 'assente')]);
+  const f = filtraGruppi(gruppi, 'appuntamento');
+  assert.deepEqual(f.map((g) => g.via), ['Via Po']);
+  assert.deepEqual(f[0].righe.map((r) => r.contatto.id), ['2']);
+});
+
+test('filtri: "Tutti" (o nessun filtro) non tocca niente', () => {
+  const gruppi = raggruppaPerVia([cF('1', 'Via Po', 'assente'), cF('2', 'Via Po', 'appuntamento')]);
+  assert.equal(filtraGruppi(gruppi, 'tutti'), gruppi);
+  assert.equal(filtraGruppi(gruppi, null), gruppi);
+  assert.deepEqual(FILTRI, ['tutti', 'assente', 'non_interessato', 'appuntamento', 'ripassare']);
+});
+
+test('filtri: nel condominio restano solo i cognomi del tipo scelto', () => {
+  const condo = { id: 'k', comune: 'Stradella', via: 'Via Po', civico: '30', sottotipo: 'condominio', campanelli: 10, creato: '2026-12-21T09:00' };
+  const gruppi = raggruppaPerVia([cF('1', 'Via Po', 'ripassare', { condominioId: 'k' }), cF('2', 'Via Po', 'assente', { condominioId: 'k' })], [condo]);
+  const f = filtraGruppi(gruppi, 'ripassare');
+  assert.equal(f[0].righe.length, 1);
+  assert.equal(f[0].righe[0].tipo, 'condominio');
+  assert.deepEqual(f[0].righe[0].contatti.map((c) => c.id), ['1']);
+});
+
+test('filtri: "Assenti" mostra anche il condominio con campanelli senza esito dettato', () => {
+  const condo = { id: 'k', comune: 'Stradella', via: 'Via Po', civico: '30', sottotipo: 'condominio', campanelli: 10, creato: '2026-12-21T09:00' };
+  const gruppi = raggruppaPerVia([cF('1', 'Via Po', 'non_interessato', { condominioId: 'k' })], [condo]);
+  assert.equal(filtraGruppi(gruppi, 'assente', () => 9).length, 1, '9 campanelli senza esito = assenti');
+  assert.equal(filtraGruppi(gruppi, 'assente', () => 0).length, 0);
+});
