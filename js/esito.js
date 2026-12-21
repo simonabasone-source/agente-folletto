@@ -18,8 +18,8 @@ export const RISULTATI = {
 };
 
 // Quando Dani dice solo "non era il momento", senza dire quando richiamare.
-// [Ipotesi] 3 mesi: da confermare con Dani (domanda del 21/12). Si cambia con un tocco nella scheda.
-export const RICHIAMO_BASE_MESI = 3;
+// 6 mesi: scelta di Dani (21/12), "oppure variabile in base al dialogo con il cliente" → si cambia con un tocco nella scheda.
+export const RICHIAMO_BASE_MESI = 6;
 
 const istante = (data, ora) => {
   const [y, m, g] = data.split('-').map(Number);
