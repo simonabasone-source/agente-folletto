@@ -181,3 +181,26 @@ details.via .lista .ora { font-size: 1.25rem; }
 .esiti-app button { min-height: 56px; }
 .esiti-app button.scelto { background: var(--verde); color: #fff; }
 .esiti-app button[data-risultato="spostato"] { border-style: dashed; }
+
+/* Calendario in Agenda (1.13.0) */
+.calendario { background: #fff; border: 1px solid var(--bordo); border-radius: var(--r); padding: 8px; }
+.cal-testa { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-testa b { font-size: 1.15rem; }
+.cal-testa button { min-width: 56px; min-height: 48px; font-size: 1.6rem; background: var(--verde-chiaro); border: none; border-radius: 10px; }
+.cal-griglia { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-iniz { text-align: center; font-size: .8rem; color: var(--grigio); font-weight: 700; padding: 2px 0; }
+.cal-griglia button { min-height: 56px; padding: 3px 1px; background: #fff; border: 1px solid var(--bordo); border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.cal-griglia button .n { font-weight: 700; font-size: 1rem; }
+.cal-griglia button.lavorato { background: #f6faf9; }
+.cal-griglia button.oggi { border: 2px solid var(--verde); }
+.cal-griglia button.scelto { background: var(--verde); color: #fff; border-color: var(--verde); }
+.cal-griglia .segni { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; font-size: .7rem; line-height: 1; }
+.s-app, .s-rip { display: inline-block; min-width: 1.2em; padding: 1px 3px; border-radius: 6px; color: #fff; font-weight: 700; font-size: .7rem; }
+.s-app { background: var(--app); }
+.s-rip { background: var(--rip); }
+.s-ric { font-size: .8rem; }
+.s-ven { color: #15803d; font-weight: 800; }
+.cal-griglia button.scelto .s-ven { color: #fff; }
+.cal-legenda { margin: 8px 2px 0; }
+.cal-griglia button.scelto .s-app { background: #fff; color: var(--app); }
+.cal-griglia button.scelto .s-rip { background: #fff; color: var(--rip); }
