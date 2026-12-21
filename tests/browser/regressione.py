@@ -88,6 +88,8 @@ async def main():
         b = await lancia_browser(p)
         ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
         await ctx.add_init_script("window.__condiviso = null; navigator.share = async (d) => { window.__condiviso = d.text; };")
+        # le prove non contattano mai il servizio vero: qui le notifiche risultano spente
+        await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = '';"))
         pg = await ctx.new_page()
         pg.on('pageerror', lambda e: errori.append(str(e)))
         pg.on('console', lambda m: errori.append(m.text) if m.type == 'error' else None)
