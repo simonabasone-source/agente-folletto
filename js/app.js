@@ -10,9 +10,10 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { promemoriaDaProgrammare, ANTICIPO_MINUTI, ORA_FRASI } from './promemoria.js';
 import * as push from './push.js';
+import { daAggiornare, analizzaEsito, RISULTATI, RICHIAMO_BASE_MESI, mesiDopo } from './esito.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.11.0 (Step 1)';
+const VERSIONE_APP = '1.12.0 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -71,7 +72,13 @@ async function avvio() {
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (avevaVersione) segnalaAggiornamento(); });
   }
   window.addEventListener('online', () => aggiornaPromemoria());
-  window.__folletto = { segnalaAggiornamento, stato, registraErrore }; // usato dalle prove automatiche
+  // Step 2: tocco sulla notifica "Com'è andata?" → si apre la scheda dell'esito di quell'appuntamento
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.apri === 'esito') apriEsitoDaId(e.data.id); });
+  }
+  const daNotifica = new URLSearchParams(location.search).get('esito');
+  if (daNotifica) { history.replaceState(null, '', location.pathname); apriEsitoDaId(daNotifica); }
+  window.__folletto = { segnalaAggiornamento, stato, registraErrore, apriEsitoDaId }; // usato dalle prove automatiche
 }
 
 // ---------------------------------------------------------------- campanella
@@ -213,6 +220,7 @@ function htmlGiro() {
       <button class="posizione" id="btn-pos"><small>Sei in</small><strong id="pos"></strong></button>
       <button class="campanella" id="campanella" type="button" aria-label="Notifiche"></button>
     </div>
+    <div id="da-aggiornare"></div>
     <div class="contatori" id="contatori"></div>
     <div id="dettaglio-num"></div>
     <div class="dettatura">
@@ -237,6 +245,10 @@ function collegaGiro() {
   $('#campanella').addEventListener('click', apriNotifiche);
   disegnaCampanella();
   $('#contatori').addEventListener('click', () => { stato.dettaglioNumeri = !stato.dettaglioNumeri; aggiornaGiro(); });
+  $('#da-aggiornare').addEventListener('click', () => {
+    const lista = daAggiornare(stato.contatti);
+    if (lista.length === 1) apriEsito(lista[0]); else if (lista.length) vai('agenda');
+  });
   $('#giorni').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-giorno]');
     if (!b) return;
@@ -266,6 +278,11 @@ function etichettaGiorno(g) {
 function aggiornaGiro() {
   if (stato.vista !== 'giro') return;
   $('#pos').textContent = testoPosizione();
+  // Step 2: una striscia, non una finestra che si apre da sola (non deve fermarlo davanti a un citofono)
+  const nAgg = daAggiornare(stato.contatti).length;
+  $('#da-aggiornare').innerHTML = nAgg
+    ? `<button type="button" class="striscia-esito">${nAgg === 1 ? '1 appuntamento da aggiornare' : `${nAgg} appuntamenti da aggiornare`}: com'è andata? ›</button>`
+    : '';
   const giorni = giorniRecenti(stato.contatti, stato.posizioni, oggi());
   if (stato.giornoVisto && !giorni.includes(stato.giornoVisto)) stato.giornoVisto = null;
   const giorno = stato.giornoVisto ?? oggi();
@@ -342,7 +359,7 @@ function rigaContatto(c, sinistra, { senzaIndirizzo = false, nelCondominio = fal
   const quando = (c.esito === 'appuntamento' || c.esito === 'ripassare')
     ? (c.daFissare || !c.data ? 'da fissare' : `${dataBreve(c.data)}${c.ora ? ' ' + prefissoOra(c.oraTipo) + c.ora : ''}`)
     : '';
-  const sotto = [quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
+  const sotto = [c.esitoApp && RISULTATI[c.esitoApp.risultato], quando, senzaIndirizzo ? null : indirizzo(c), c.note].filter(Boolean).join(' · ');
   return `<li class="e-${c.esito}${c.confermato ? '' : ' da-confermare'}${nelCondominio ? ' in-condominio' : ''}"><button data-id="${c.id}">
       <span class="ora">${esc(sinistra)}</span>
       <span><span class="nome">${soloCivico(c) ? '' : esc(c.identificativo || '?')}</span> <span class="badge b-${c.esito}">${ETICHETTA[c.esito]}</span>${c.confermato ? '' : ' <span class="badge b-null">da confermare</span>'}</span>
@@ -356,6 +373,8 @@ function collegaListe() {
     // ricorda quali tendine Dani ha aperto o chiuso con un tocco
     const sum = e.target.closest('details.via > summary');
     if (sum) { const d = sum.parentElement; stato.tendine[d.dataset.chiave] = !d.open; return; }
+    const ba = e.target.closest('.lista button[data-aggiorna]');
+    if (ba) { const c = stato.contatti.find((x) => x.id === ba.dataset.aggiorna); if (c) apriEsito(c); return; }
     const bc = e.target.closest('.lista button[data-condo]');
     if (bc) { modificaCondominio(bc.dataset.condo); return; }
     const b = e.target.closest('.lista button[data-id]');
@@ -683,6 +702,104 @@ function prossimo() {
   if (stato.vista === 'giro') $('#testo')?.focus();
 }
 
+// ---------------------------------------------------------------- Step 2: com'è andata
+// Scheda dell'esito di un appuntamento: Dani detta (preferisce dettare, 21/12) o tocca un tasto grande.
+let esitoAperto = null; // { id, risultato, richiamo, testo }
+
+function apriEsitoDaId(id) {
+  const c = stato.contatti.find((x) => x.id === id);
+  if (c) apriEsito(c);
+}
+
+function apriEsito(c) {
+  if (!$('#scheda').hidden && !esitoAperto) return; // c'è già una scheda di conferma aperta: non la si chiude
+  esitoAperto = { id: c.id, risultato: c.esitoApp?.risultato ?? null, richiamo: c.esitoApp?.risultato === 'non_momento' ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
+  $('#scheda').hidden = false;
+  disegnaEsito();
+  $('#scheda').scrollTo(0, 0);
+}
+
+function chiudiEsito() {
+  esitoAperto = null;
+  chiudiScheda();
+}
+
+function disegnaEsito() {
+  const c = stato.contatti.find((x) => x.id === esitoAperto.id);
+  if (!c) { chiudiEsito(); return; }
+  const e = esitoAperto;
+  const nome = soloCivico(c) ? c.identificativo : (c.identificativo || '?');
+  const mesi = [1, 3, 6];
+  $('#scheda').innerHTML = `
+    <div class="contenuto">
+      <h2 style="margin-top:4px">Com'è andata con ${esc(nome)}?</h2>
+      <p class="nota">Appuntamento di ${esc(dataEstesa(c.data))} alle ${esc(c.ora ?? '—')} · ${esc(indirizzo(c))}</p>
+      <label class="campo"><span>Detta com'è andata</span><textarea id="e-testo" rows="3" placeholder="«Non era il momento, richiamare tra 3 mesi» · «Venduto» · «Nessun interesse»…">${esc(e.testo)}</textarea></label>
+      <div class="esiti esiti-app">
+        ${Object.entries(RISULTATI).map(([k, v]) => `<button type="button" data-risultato="${k}" class="${e.risultato === k ? 'scelto' : ''}">${esc(v)}</button>`).join('')}
+        <button type="button" data-risultato="spostato">Spostato</button>
+      </div>
+      ${e.risultato === 'non_momento' ? `
+        <div class="campo"><span>Quando richiamare</span>
+          <div class="filtri" id="e-mesi">${mesi.map((m) => `<button type="button" data-mesi="${m}" class="${e.richiamo === mesiDopo(new Date(), m) ? 'scelto' : ''}">Tra ${m} ${m === 1 ? 'mese' : 'mesi'}</button>`).join('')}</div>
+          <label class="campo"><span>Giorno del richiamo</span><input type="date" id="e-richiamo" value="${esc(e.richiamo ?? '')}"></label>
+        </div>` : ''}
+      ${e.risultato === 'venduto' ? '<p class="nota">I dettagli della vendita (prezzo, rate, consegna) arrivano con il prossimo aggiornamento: intanto dettali qui sopra, restano salvati.</p>' : ''}
+    </div>
+    <div class="azioni"><div class="dentro">
+      <button type="button" class="secondario" id="e-dopo">Dopo</button>
+      <button type="button" class="conferma" id="e-salva" ${e.risultato ? '' : 'disabled'}>Salva</button>
+    </div></div>`;
+
+  $('#e-testo').addEventListener('input', (ev) => {
+    e.testo = ev.target.value;
+    const a = analizzaEsito(e.testo);
+    if (a.spostato) { spostaDaEsito(c); return; }
+    const prima = e.risultato;
+    if (a.risultato) e.risultato = a.risultato;
+    if (e.risultato === 'non_momento' && a.richiamo) e.richiamo = a.richiamo;
+    if (e.risultato !== prima || a.richiamo) { disegnaEsito(); const t = $('#e-testo'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  });
+  document.querySelectorAll('#scheda .esiti-app button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.risultato === 'spostato') { spostaDaEsito(c); return; }
+    e.risultato = b.dataset.risultato;
+    if (e.risultato === 'non_momento' && !e.richiamo) e.richiamo = mesiDopo(new Date(), RICHIAMO_BASE_MESI);
+    disegnaEsito();
+  }));
+  document.querySelectorAll('#e-mesi button').forEach((b) => b.addEventListener('click', () => { e.richiamo = mesiDopo(new Date(), Number(b.dataset.mesi)); disegnaEsito(); }));
+  $('#e-richiamo')?.addEventListener('change', (ev) => { e.richiamo = ev.target.value || null; });
+  $('#e-dopo').addEventListener('click', () => { chiudiEsito(); render(); });
+  $('#e-salva').addEventListener('click', () => salvaEsito(c));
+}
+
+// "Spostato": si apre la solita scheda dell'appuntamento per cambiare giorno e ora
+function spostaDaEsito(c) {
+  esitoAperto = null;
+  chiudiScheda();
+  apriScheda(c, { daLista: true });
+  toast('Cambia giorno e ora, poi Conferma.');
+}
+
+async function salvaEsito(c) {
+  const e = esitoAperto;
+  if (!e?.risultato) return;
+  if (e.risultato === 'non_momento' && !e.richiamo) e.richiamo = mesiDopo(new Date(), RICHIAMO_BASE_MESI);
+  const prima = structuredClone(c);
+  c.esitoApp = { risultato: e.risultato, motivo: e.testo.trim() || null, testo: e.testo.trim() || null, quando: new Date().toISOString() };
+  if (e.risultato === 'non_momento') c.richiamo = { data: e.richiamo, dopoDimostrazione: true };
+  else if (c.richiamo?.dopoDimostrazione) c.richiamo = null;
+  await db.metti('contatti', c);
+  chiudiEsito();
+  render();
+  const nome = soloCivico(c) ? c.identificativo : c.identificativo;
+  toast(`Salvato: ${nome} — ${RISULTATI[e.risultato].toLowerCase()}${e.risultato === 'non_momento' ? `, richiamare ${dataBreve(c.richiamo.data)}` : ''}`, async () => {
+    Object.keys(c).forEach((k) => delete c[k]);
+    Object.assign(c, prima);
+    await db.metti('contatti', c);
+    render();
+  });
+}
+
 // ---------------------------------------------------------------- agenda
 function htmlAgenda() {
   const g = oggi();
@@ -695,7 +812,8 @@ function htmlAgenda() {
     const c = v.contatto;
     const ora = v.tipo === 'richiamo' ? '☎' : (c.ora ? (c.oraTipo && c.oraTipo !== 'esatta' ? `${c.oraTipo === 'dopo' ? '>' : '~'}${c.ora}` : c.ora) : '—');
     const sotto = [
-      v.tipo === 'richiamo' ? `appuntamento ${dataBreve(c.data)}${c.ora ? ' ' + c.ora : ''}` : null,
+      v.tipo === 'richiamo' ? (c.richiamo?.dopoDimostrazione ? `dimostrazione del ${dataBreve(c.data)}` : `appuntamento ${dataBreve(c.data)}${c.ora ? ' ' + c.ora : ''}`) : null,
+      v.tipo === 'richiamo' ? c.esitoApp?.motivo : null,
       indirizzo(c), c.telefono, c.pretesto, c.modello, c.note,
     ].filter(Boolean).join(' · ');
     return `<li class="e-${c.esito}${c.confermato ? '' : ' da-confermare'}"><button data-id="${c.id}">
@@ -705,6 +823,14 @@ function htmlAgenda() {
   };
 
   let h = '';
+  // Step 2: appuntamenti passati da 2 ore senza esito, finché Dani non li sistema (richiesta del 04/12)
+  const agg = daAggiornare(stato.contatti);
+  if (agg.length) {
+    h += `<h2 style="color:var(--rosso)" id="titolo-da-aggiornare">Da aggiornare (${agg.length})</h2><ul class="lista">${agg.map((c) => `<li class="e-appuntamento"><button data-aggiorna="${c.id}">
+      <span class="ora">${esc(c.ora)}</span>
+      <span><span class="nome">${soloCivico(c) ? esc(c.identificativo) : esc(c.identificativo || '?')}</span> <span class="badge b-appuntamento">Com'è andata?</span></span>
+      <span class="sotto">${esc([dataBreve(c.data), indirizzo(c)].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`;
+  }
   if (sospesi.length) h += `<h2 style="color:var(--rosso)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
   h += '<h2>Prossimi giorni</h2>';
   if (!gruppi.length) h += '<p class="vuoto">Nessun appuntamento in agenda.</p>';

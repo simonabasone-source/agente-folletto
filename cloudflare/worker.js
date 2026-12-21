@@ -156,9 +156,11 @@ const valido = (s, max = 100) => typeof s === 'string' && s.length > 0 && s.leng
 
 export function promemoriaPuliti(lista) {
   if (!Array.isArray(lista)) return null;
-  const tipi = new Set(['appuntamento', 'ripasso', 'frasi']);
+  // qualsiasi tipo scritto in minuscolo (appuntamento, ripasso, frasi, esito, richiamo, …): il testo lo
+  // scrive il telefono, quindi per un tipo di promemoria nuovo non serve cambiare questo servizio (21/12)
+  const tipoValido = (t) => typeof t === 'string' && /^[a-z_]{1,20}$/.test(t);
   return lista
-    .filter((p) => p && valido(p.codice, 80) && tipi.has(p.tipo) && Number.isFinite(p.quando))
+    .filter((p) => p && valido(p.codice, 80) && tipoValido(p.tipo) && Number.isFinite(p.quando))
     .slice(0, MAX_PROMEMORIA)
     .map((p) => ({ codice: p.codice, tipo: p.tipo, quando: Math.round(p.quando) }));
 }

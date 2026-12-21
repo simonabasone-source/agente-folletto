@@ -590,6 +590,7 @@ async def main():
         await ctx2.close()
 
         await prove_filtri(b, url, errori)
+        await prove_esito(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
         await b.close()
     srv.shutdown()
@@ -641,6 +642,72 @@ async def prove_filtri(b, url, errori):
     verifica('"Assenti": nel condominio non compare Russo (non interessato)', 'Russo' not in await visibili(), await visibili())
     await pg.click('#filtri button[data-filtro="non_interessato"]'); await pg.wait_for_timeout(150)
     verifica('"Non interessati": Bianchi e Russo', sorted(await visibili()) == ['Bianchi', 'Russo'], await visibili())
+    await ctx.close()
+
+
+async def prove_esito(b, url, errori):
+    print("Step 2: com'è andata (v1.12.0)")
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = '';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    ieri = await pg.evaluate("(() => { const d = new Date(); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10).replace(/T.*/, ''); })()")
+    ieri = await pg.evaluate("(() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()")
+    await detta(pg, 'Adesso Stradella via Po')
+    for frase, nome in [('Civico 9 Rossi appuntamento domani alle 10', 'Rossi'), ('Civico 11 Bianchi appuntamento domani alle 11', 'Bianchi'),
+                        ('Civico 13 Verdi appuntamento domani alle 12', 'Verdi')]:
+        await detta(pg, frase)
+        await riga(pg, nome)
+        await pg.fill('#s-data', ieri); await pg.dispatch_event('#s-data', 'change')
+        await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
+        await pg.evaluate("document.querySelector('#toast').hidden = true")
+    await detta(pg, 'Civico 15 Neri appuntamento domani alle 18')
+    t = await pg.inner_text('#da-aggiornare')
+    verifica('Giro: striscia "3 appuntamenti da aggiornare" (quello di domani no)', '3 appuntamenti da aggiornare' in t, t)
+    verifica('la striscia non apre nessuna finestra da sola', await pg.is_hidden('#scheda'))
+
+    await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(200)
+    titolo = await pg.text_content('#titolo-da-aggiornare') if await pg.locator('#titolo-da-aggiornare').count() else ''
+    verifica('Agenda: in cima "Da aggiornare (3)"', titolo == 'Da aggiornare (3)', titolo)
+    await pg.click('button[data-aggiorna]:has-text("Rossi")'); await pg.wait_for_timeout(200)
+    verifica('tocco → scheda "Com\'è andata con Rossi?"', "Com'è andata con Rossi?" in await pg.text_content('#scheda'))
+    verifica('Salva disattivato finché non c\'è un esito', await pg.is_disabled('#e-salva'))
+    await pg.fill('#e-testo', 'non era il momento, richiamare tra 3 mesi, ci vuole pensare col marito')
+    await pg.dispatch_event('#e-testo', 'input'); await pg.wait_for_timeout(150)
+    scelto = await pg.evaluate("document.querySelector('#scheda .esiti-app button.scelto')?.dataset.risultato")
+    verifica('dettato "non era il momento…" → tasto "Non era il momento" scelto da solo', scelto == 'non_momento', scelto)
+    atteso = await pg.evaluate("""(() => { const a = new Date(); const d = new Date(a.getFullYear(), a.getMonth() + 3, 1);
+      d.setDate(Math.min(a.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()""")
+    verifica('"tra 3 mesi" → giorno del richiamo tra 3 mesi', await pg.input_value('#e-richiamo') == atteso, await pg.input_value('#e-richiamo'))
+    await pg.click('#e-salva'); await pg.wait_for_timeout(250)
+    toast = await pg.inner_text('#toast')
+    verifica('salvato con Annulla: "Rossi — non era il momento, richiamare …"', 'Rossi' in toast and 'non era il momento' in toast and 'Annulla' in toast, toast)
+    verifica('Rossi non è più in "Da aggiornare (2)"', await pg.text_content('#titolo-da-aggiornare') == 'Da aggiornare (2)')
+    agenda = await pg.inner_text('#app')
+    verifica('Agenda: il richiamo di Rossi c\'è, con il motivo', 'Richiamare' in agenda and 'ci vuole pensare col marito' in agenda)
+    await pg.click('#toast button'); await pg.wait_for_timeout(250)
+    verifica('Annulla → Rossi torna in "Da aggiornare (3)"', await pg.text_content('#titolo-da-aggiornare') == 'Da aggiornare (3)')
+
+    # tasto grande, senza dettare (guanti)
+    await pg.click('button[data-aggiorna]:has-text("Bianchi")'); await pg.wait_for_timeout(200)
+    await pg.click('#scheda .esiti-app button[data-risultato="venduto"]'); await pg.click('#e-salva'); await pg.wait_for_timeout(250)
+    await pg.evaluate("document.querySelector('#toast').hidden = true")
+    await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(200)
+    await pg.click('#filtri button[data-filtro="appuntamento"]'); await pg.wait_for_timeout(150)
+    righe = await pg.inner_text('#lista-oggi')
+    verifica('lista del giro: sotto Bianchi c\'è "Venduto"', 'Venduto' in righe, righe)
+    verifica('dopo Bianchi la striscia dice "2 appuntamenti da aggiornare"', '2 appuntamenti da aggiornare' in await pg.inner_text('#da-aggiornare'))
+
+    # dalla notifica: l'app si apre direttamente sulla scheda dell'esito (indirizzo ?esito=<id>)
+    id_verdi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Verdi').id")
+    await pg.goto(url + '?esito=' + id_verdi); await pg.wait_for_selector('#testo')
+    await pg.wait_for_timeout(300)
+    verifica('tocco sulla notifica → scheda "Com\'è andata con Verdi?" già aperta', "Com'è andata con Verdi?" in await pg.text_content('#scheda'))
+    verifica('l\'indirizzo torna pulito (ricaricando non si riapre)', '?esito' not in pg.url, pg.url)
+    await pg.fill('#e-testo', 'spostato a giovedì alle 18'); await pg.wait_for_timeout(250)  # la scheda dell'esito si chiude subito
+    verifica('"spostato…" → si apre la scheda per cambiare giorno e ora', await pg.is_visible('#s-data') and await pg.is_visible('#s-conferma'))
     await ctx.close()
 
 
@@ -717,15 +784,18 @@ async def prove_notifiche(b, url, pg_senza, errori):
     corpo = inviati[-1] if inviati else '{}'
     atteso = await pg.evaluate("(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 14, 0).getTime(); })()")
     import json as _json
-    lista = _json.loads(corpo).get('promemoria', [])
-    verifica('appuntamento domani alle 15 → promemoria domani alle 14 (1 ora prima)', len(lista) == 1 and lista[0]['tipo'] == 'appuntamento' and lista[0]['quando'] == atteso, lista)
+    tutta = _json.loads(corpo).get('promemoria', [])
+    lista = [x for x in tutta if x['tipo'] == 'appuntamento']  # dal 1.12.0 c'è anche "Com'è andata?" (tipo esito)
+    verifica('appuntamento domani alle 15 → promemoria domani alle 14 (1 ora prima)', len(lista) == 1 and lista[0]['quando'] == atteso, lista)
+    verifica('1.12.0: e "Com\'è andata?" domani alle 17 (2 ore dopo)', [x['quando'] for x in tutta if x['tipo'] == 'esito'] == [atteso + 3 * 3600000], tutta)
     verifica('al servizio non arriva il cognome né la via', 'Rossi' not in corpo and 'Po' not in corpo and 'Stradella' not in corpo, corpo)
     id_rossi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Rossi').id")
     verifica('il codice del promemoria è l\'id casuale del contatto', lista and lista[0]['codice'] == id_rossi)
     verifica('21/12: l\'elenco viaggia insieme all\'iscrizione del telefono', _json.loads(corpo).get('abbonamento', {}).get('endpoint', '').startswith('https://fcm.googleapis.com/'), corpo)
     await pg.wait_for_timeout(300)
     stato_invio = await pg.inner_text('#m-notifiche-invio') if await pg.locator('#m-notifiche-invio').count() else ''
-    verifica('Menu: "Ultimo invio al servizio: … · 1 promemoria"', 'Ultimo invio al servizio' in stato_invio and '1 promemoria' in stato_invio, stato_invio)
+    # 1 appuntamento = 2 promemoria: l'avviso 1 ora prima + "Com'è andata?" 2 ore dopo (dal 1.12.0)
+    verifica('Menu: "Ultimo invio al servizio: … · 2 promemoria" (avviso + com\'è andata)', 'Ultimo invio al servizio' in stato_invio and '2 promemoria' in stato_invio, stato_invio)
 
     n = len(chiamate)
     await pg.click('#m-notifiche-prova'); await pg.wait_for_timeout(500)
@@ -769,7 +839,8 @@ async def prove_notifiche(b, url, pg_senza, errori):
     verifica('invio rifiutato → l\'app riprova da sola, senza toccare niente', len(tentativi) >= 2 and len([x for x in ultimo if x['tipo'] == 'appuntamento']) == 3, len(tentativi))
     await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_timeout(400)
     t = await pg.inner_text('#m-notifiche-invio')
-    verifica('dopo il nuovo tentativo il Menu torna "Ultimo invio al servizio"', 'Ultimo invio al servizio' in t and '4 promemoria' in t, t)
+    # 3 appuntamenti × (avviso + com'è andata) + le frasi delle 19:30 = 7 promemoria (dal 1.12.0; prima 4)
+    verifica('dopo il nuovo tentativo il Menu torna "Ultimo invio al servizio"', 'Ultimo invio al servizio' in t and '7 promemoria' in t, t)
     await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(200)
 
     # Dani conferma e chiude subito l'app: l'invio parte alla chiusura, senza aspettare

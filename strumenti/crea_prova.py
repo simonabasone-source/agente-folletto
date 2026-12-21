@@ -8,6 +8,7 @@ Serve a provare le novità (es. le notifiche) sul telefono di Simona senza tocca
 Uso:  python3 strumenti/crea_prova.py CARTELLA_SORGENTE CARTELLA_PROVA
       (CARTELLA_SORGENTE = una copia del ramo da provare, es. il ramo "notifiche")
 """
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -46,7 +47,12 @@ def crea(sorgente, dest):
         ('<title>Agente Folletto</title>', '<title>PROVA Folletto</title>'),
         ('<body>', '<body>\n  <div style="background:#c2410c;color:#fff;text-align:center;font-weight:700;padding:4px">COPIA DI PROVA (non è l\'app di Dani)</div>'),
     ])
-    sostituisci(dest / 'js/app.js', [("(Step 1)';", "(Step 1) - COPIA DI PROVA';")])
+    app = dest / 'js/app.js'
+    testo = app.read_text(encoding='utf-8')
+    nuovo, n = re.subn(r"(const VERSIONE_APP = '[^']*)';", r"\1 - COPIA DI PROVA';", testo, count=1)
+    if n != 1:
+        raise SystemExit(f'{app}: non trovo VERSIONE_APP: aggiornare crea_prova.py')
+    app.write_text(nuovo, encoding='utf-8')
 
 
 if __name__ == '__main__':

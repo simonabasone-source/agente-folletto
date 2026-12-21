@@ -1,0 +1,87 @@
+// Step 2, primo pezzo: "Com'è andata?" dopo un appuntamento (risposte di Dani del 21/12). Funzioni pure.
+//
+// - 2 ore dopo l'ora dell'appuntamento l'app chiede com'è andata (dimostrazione + trattativa ≈ 1 ora e mezza);
+// - gli appuntamenti passati senza esito restano in "Da aggiornare" finché Dani non li sistema;
+// - Dani detta l'esito appena esce dalla casa del cliente: qui si capisce quale esito e fra quanto richiamare.
+
+import { addDays } from './parser/dates.js';
+
+export const ORE_DOPO = 2;
+
+// Esiti dell'appuntamento. "Spostato" non è un esito: cambia giorno e ora dell'appuntamento.
+export const RISULTATI = {
+  venduto: 'Venduto',
+  nessun_interesse: 'Nessun interesse',
+  non_momento: 'Non era il momento',
+  dimostrativo: 'Dimostrativo / offerta',
+  non_fatto: 'Non fatto',
+};
+
+// Quando Dani dice solo "non era il momento", senza dire quando richiamare.
+// 6 mesi: scelta di Dani (21/12), "oppure variabile in base al dialogo con il cliente" → si cambia con un tocco nella scheda.
+export const RICHIAMO_BASE_MESI = 6;
+
+const istante = (data, ora) => {
+  const [y, m, g] = data.split('-').map(Number);
+  const [h, mi] = ora.split(':').map(Number);
+  return new Date(y, m - 1, g, h, mi).getTime();
+};
+
+// Momento in cui chiedere "Com'è andata?" (null se non è un appuntamento con giorno e ora o ha già l'esito)
+export function quandoChiedere(c, ore = ORE_DOPO) {
+  if (c?.esito !== 'appuntamento' || !c.data || !c.ora || c.daFissare || c.esitoApp) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.data) || !/^\d{1,2}:\d{2}$/.test(c.ora)) return null;
+  return istante(c.data, c.ora) + ore * 3600 * 1000;
+}
+
+// Appuntamenti passati (da almeno 2 ore) senza esito, dal più vecchio
+export function daAggiornare(contatti, adesso = new Date()) {
+  const t = adesso.getTime();
+  return contatti
+    .filter((c) => c.confermato !== false && quandoChiedere(c) != null && quandoChiedere(c) <= t)
+    .sort((a, b) => quandoChiedere(a) - quandoChiedere(b));
+}
+
+const NUMERI = { un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, quindici: 15, venti: 20 };
+
+const giornoLocale = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// "tra 3 mesi" / "fra due settimane" / "tra un anno" / "tra 10 giorni" → giorno del richiamo
+export function dataRichiamo(testo, adesso = new Date()) {
+  const m = String(testo).toLowerCase().match(/\b(?:tra|fra)\s+(\d+|[a-z]+)\s+(giorn[oi]|settiman[ae]|mes[ei]|ann[oi])\b/);
+  if (!m) return null;
+  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMERI[m[1]];
+  if (!n) return null;
+  const oggi = giornoLocale(adesso);
+  if (m[2].startsWith('giorn')) return addDays(oggi, n);
+  if (m[2].startsWith('settiman')) return addDays(oggi, n * 7);
+  const mesi = m[2].startsWith('mes') ? n : n * 12;
+  return mesiDopo(adesso, mesi);
+}
+
+export function mesiDopo(adesso, mesi) {
+  const d = new Date(adesso.getFullYear(), adesso.getMonth() + mesi, 1);
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(adesso.getDate(), ultimo)); // 31 gennaio + 1 mese = 28/29 febbraio, non 3 marzo
+  return giornoLocale(d);
+}
+
+// Cosa ha detto Dani dopo l'appuntamento → { risultato, spostato, richiamo }
+// Il testo detto resta salvato intero come motivo: qui si capisce solo l'esito.
+export function analizzaEsito(testo, adesso = new Date()) {
+  const t = ` ${String(testo ?? '').toLowerCase().replace(/[’']/g, "'")} `;
+  const ha = (re) => re.test(t);
+  let risultato = null;
+  let spostato = false;
+  // "comprato" no: "ha appena comprato un aspirapolvere" vuol dire che NON ha comprato il Folletto (21/12)
+  // "non ho venduto" / "non venduto" non è una vendita
+  if (ha(/(?<!\bnon |\bnon ho |\bniente )\bvendut[oa]\b|\bha preso il folletto\b|\b(?<!non )firmat[oa]\b|\bcontratto fatto\b|\bchiuso il contratto\b/)) risultato = 'venduto';
+  else if (ha(/\b(spostat[oa]|rimandat[oa]|spostare|rimandare)\b/)) spostato = true;
+  else if (ha(/\b(non c'era|non c era|non era in casa|non erano in casa|assent[ei]|annullat[oa]|disdett[oa]|non fatt[oa]|saltat[oa])\b/)) risultato = 'non_fatto';
+  else if (ha(/\b(dimostrativ[oi]|offert[ae]|usato)\b/)) risultato = 'dimostrativo';
+  else if (ha(/\b(non (?:era|è|e) il momento|non adesso|ci (?:pensa|pensano|vuole pensare|deve pensare)|ci pensiamo|più avanti|piu avanti|richiamar[ei]|risentir[ci]|ricontattar[ei]|(?:tra|fra) \S+ (?:giorn|settiman|mes|ann)\w*)\b/)) risultato = 'non_momento';
+  else if (ha(/\b(nessun interesse|zero interesse|non interessat[oia]|non (?:gli|le|ci) interessa|non interessa|niente da fare|no grazie)\b/)) risultato = 'nessun_interesse';
+  let richiamo = null;
+  if (risultato === 'non_momento') richiamo = dataRichiamo(t, adesso);
+  return { risultato, spostato, richiamo };
+}
