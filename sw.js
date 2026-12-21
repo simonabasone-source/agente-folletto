@@ -34,9 +34,10 @@ self.addEventListener('install', (e) => {
     .then(() => self.skipWaiting()));
 });
 
+// cancella solo le proprie copie vecchie ("folletto-v…"): la copia di prova in /prova/ ha le sue
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== VERSIONE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('folletto-v') && k !== VERSIONE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
