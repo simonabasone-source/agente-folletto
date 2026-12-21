@@ -76,3 +76,22 @@ export function giorniRecenti(contatti, posizioni, oggi, quanti = 8) {
   for (const x of [...contatti, ...posizioni]) if (x.giorno && x.giorno < oggi) giorni.add(x.giorno);
   return [oggi, ...[...giorni].sort().reverse().slice(0, quanti - 1)];
 }
+
+// Filtri per tipo sopra la lista del Giro (richiesta di Dani 04/12: "filtri per assenti, non interessati,
+// appuntamenti, ripassi"). Funzione pura: tiene solo le righe del tipo scelto; le vie senza righe spariscono.
+// Un condominio resta se ha cognomi di quel tipo, o (per "assente") campanelli senza esito dettato.
+export const FILTRI = ['tutti', 'assente', 'non_interessato', 'appuntamento', 'ripassare'];
+
+export function filtraGruppi(gruppi, filtro, assentiCondominio = () => 0) {
+  if (!filtro || filtro === 'tutti') return gruppi;
+  const giusto = (c) => c.esito === filtro;
+  return gruppi.map((g) => ({
+    ...g,
+    righe: g.righe.flatMap((r) => {
+      if (r.tipo === 'contatto') return giusto(r.contatto) ? [r] : [];
+      const dentro = r.contatti.filter(giusto);
+      if (dentro.length || (filtro === 'assente' && assentiCondominio(r.posizione) > 0)) return [{ ...r, contatti: dentro }];
+      return [];
+    }),
+  })).filter((g) => g.righe.length);
+}
