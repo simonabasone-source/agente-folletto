@@ -5,6 +5,14 @@
 
 export const NOVITA = [
   {
+    versione: '1.12.0',
+    righe: [
+      'Novità: 2 ore dopo ogni appuntamento l\'app ti chiede "Com\'è andata?". Detta l\'esito o tocca un tasto.',
+      'Gli appuntamenti passati senza esito restano in cima all\'Agenda, in "Da aggiornare".',
+      '"Non era il momento, richiamare tra 3 mesi": quel giorno alle 9 ti arriva il promemoria per richiamare.',
+    ],
+  },
+  {
     versione: '1.11.0',
     righe: [
       'Sopra la lista ci sono i filtri: tocca "Appuntamenti" (o Assenti, Ripassi, Non interessati) per vedere solo quelli.',
