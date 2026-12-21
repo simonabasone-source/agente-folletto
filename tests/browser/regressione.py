@@ -591,6 +591,7 @@ async def main():
 
         await prove_filtri(b, url, errori)
         await prove_esito(b, url, errori)
+        await prove_calendario(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
         await b.close()
     srv.shutdown()
@@ -700,6 +701,26 @@ async def prove_esito(b, url, errori):
     verifica('lista del giro: sotto Bianchi c\'è "Venduto"', 'Venduto' in righe, righe)
     verifica('dopo Bianchi la striscia dice "2 appuntamenti da aggiornare"', '2 appuntamenti da aggiornare' in await pg.inner_text('#da-aggiornare'))
 
+    # 1.12.1: prima il tasto, poi i dettagli. Dettare dopo il tasto non cambia l'esito (Simona 21/12)
+    await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(200)
+    await pg.click('button[data-aggiorna]:has-text("Rossi")'); await pg.wait_for_timeout(200)
+    ordine = await pg.evaluate("(() => { const b = document.querySelector('#scheda .esiti-app'); const t = document.querySelector('#e-testo'); return !!(b.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING); })()")
+    verifica('scheda: prima i tasti, sotto il campo dei dettagli', ordine)
+    verifica('c\'è il tasto grande "Altro"', await pg.locator('#scheda .esiti-app button[data-risultato="altro"]').count() == 1)
+    await pg.click('#scheda .esiti-app button[data-risultato="venduto"]')
+    await pg.fill('#e-testo', 'non interessata al lavapavimenti, solo il Folletto'); await pg.wait_for_timeout(150)
+    scelto = await pg.evaluate("document.querySelector('#scheda .esiti-app button.scelto')?.dataset.risultato")
+    verifica('tocca "Venduto" e poi detta "non interessata al lavapavimenti" → resta Venduto', scelto == 'venduto', scelto)
+    await pg.click('#e-salva'); await pg.wait_for_timeout(250)
+    await pg.evaluate("document.querySelector('#toast').hidden = true")
+    await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(200)
+    await pg.click('#filtri button[data-filtro="appuntamento"]'); await pg.wait_for_timeout(150)
+    righe = await pg.inner_text('#lista-oggi')
+    verifica('nella lista, sotto Rossi: "Venduto · non interessata al lavapavimenti…"', 'non interessata al lavapavimenti' in righe, righe)
+    await pg.click('#lista-oggi button[data-id]:has-text("Rossi")'); await pg.wait_for_timeout(200)
+    verifica('e anche nella scheda del cliente', 'non interessata al lavapavimenti' in await pg.text_content('#scheda'))
+    await pg.click('#s-dopo'); await pg.wait_for_timeout(200)
+
     # dalla notifica: l'app si apre direttamente sulla scheda dell'esito (indirizzo ?esito=<id>)
     id_verdi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Verdi').id")
     await pg.goto(url + '?esito=' + id_verdi); await pg.wait_for_selector('#testo')
@@ -708,6 +729,83 @@ async def prove_esito(b, url, errori):
     verifica('l\'indirizzo torna pulito (ricaricando non si riapre)', '?esito' not in pg.url, pg.url)
     await pg.fill('#e-testo', 'spostato a giovedì alle 18'); await pg.wait_for_timeout(250)  # la scheda dell'esito si chiude subito
     verifica('"spostato…" → si apre la scheda per cambiare giorno e ora', await pg.is_visible('#s-data') and await pg.is_visible('#s-conferma'))
+    await ctx.close()
+
+
+async def prove_calendario(b, url, errori):
+    print('Calendario in Agenda (v1.13.0)')
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = '';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    g = await pg.evaluate("""(() => { const f = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const o = new Date(); const ieri = new Date(o); ieri.setDate(o.getDate() - 1); const vecchio = new Date(o); vecchio.setDate(o.getDate() - 20);
+      const dom = new Date(o); dom.setDate(o.getDate() + 1);
+      return { oggi: f(o), ieri: f(ieri), vecchio: f(vecchio), domani: f(dom), mese: f(o).slice(0, 7), meseVecchio: f(vecchio).slice(0, 7) }; })()""")
+    await detta(pg, 'Adesso Stradella via Po')
+    await detta(pg, 'Civico 9 Rossi appuntamento domani alle 10')
+    await detta(pg, 'Civico 11 Bianchi assente')
+    # un appuntamento di 20 giorni fa, già venduto (oltre gli ultimi 7 giorni lavorati)
+    await pg.evaluate("""(g) => { const S = window.__folletto.stato;
+      S.contatti.push({ id: 'vecchio1', esito: 'appuntamento', data: g.vecchio, ora: '15:00', confermato: true, identificativo: 'Galli',
+        via: 'Via Roma', comune: 'Stradella', civico: '4', creato: new Date().toISOString(), giorno: g.vecchio,
+        esitoApp: { risultato: 'venduto', motivo: '48 rate da 55' } });
+      // 8 giorni di lavoro in mezzo: così quel giorno è più vecchio degli ultimi 7 lavorati (i tasti dei giorni non lo mostrano)
+      for (let i = 2; i <= 9; i++) { const d = new Date(); d.setDate(d.getDate() - i);
+        const gg = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        S.contatti.push({ id: 'lav' + i, esito: 'assente', confermato: true, identificativo: 'L' + i, creato: new Date().toISOString(), giorno: gg }); } }""", g)
+    await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(150)
+    verifica('premessa: il giorno di 20 giorni fa non è tra i tasti dei giorni', await pg.locator(f'#giorni button[data-giorno="{g["vecchio"]}"]').count() == 0)
+    await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(200)
+    verifica('Agenda: c\'è il calendario del mese', await pg.locator('#calendario').count() == 1)
+    verifica('oggi è evidenziato e scelto', await pg.locator(f'button[data-cal-giorno="{g["oggi"]}"].oggi.scelto').count() == 1)
+    # Simona 21/12: oggi è già sotto il calendario, "Prossimi giorni" parte da domani
+    await pg.evaluate("""(g) => { window.__folletto.stato.contatti.push({ id: 'oggi1', esito: 'appuntamento', data: g.oggi, ora: '23:59', confermato: true,
+      identificativo: 'Morandi', via: 'Via Po', comune: 'Stradella', civico: '1', creato: new Date().toISOString(), giorno: g.oggi }); }""", g)
+    await pg.click('#nav button[data-vista="giro"]'); await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(150)
+    dopo = await pg.evaluate("""(() => { const h = [...document.querySelectorAll('#app h2')].find((x) => x.textContent.trim().toLowerCase() === 'prossimi giorni');
+      let t = ''; for (let n = h?.nextElementSibling; n && n.tagName !== 'H2'; n = n.nextElementSibling) t += n.textContent; return t; })()""")
+    verifica('"Prossimi giorni" non ripete oggi (Morandi è solo sotto il calendario)', 'Morandi' not in dopo and 'Morandi' in await pg.inner_text('#app'), dopo[:200])
+    if g['domani'][:7] == g['mese']:
+        await pg.click(f'button[data-cal-giorno="{g["domani"]}"]'); await pg.wait_for_timeout(150)
+        dopo = await pg.evaluate("""(() => { const h = [...document.querySelectorAll('#app h2')].find((x) => x.textContent.trim().toLowerCase() === 'prossimi giorni');
+          let t = ''; for (let n = h?.nextElementSibling; n && n.tagName !== 'H2'; n = n.nextElementSibling) t += n.textContent; return t; })()""")
+        verifica('scelto domani: Rossi sotto il calendario, non ripetuto in "Prossimi giorni"', 'Rossi' not in dopo and 'Nessun altro appuntamento' in dopo, dopo[:200])
+        await pg.click(f'button[data-cal-giorno="{g["oggi"]}"]'); await pg.wait_for_timeout(150)
+    if g['domani'][:7] == g['mese']:
+        verifica('domani: segno di 1 appuntamento', await pg.inner_text(f'button[data-cal-giorno="{g["domani"]}"] .segni') == '1')
+        await pg.click(f'button[data-cal-giorno="{g["domani"]}"]'); await pg.wait_for_timeout(150)
+        verifica('tocco su domani → sotto c\'è Rossi', 'Rossi' in await pg.inner_text('#app'))
+    # indietro fino al mese dell'appuntamento vecchio
+    if g['meseVecchio'] != g['mese']:
+        await pg.click('button[data-cal-mese="-1"]'); await pg.wait_for_timeout(150)
+    verifica('il giorno di 20 giorni fa ha il segno € venduto', await pg.locator(f'button[data-cal-giorno="{g["vecchio"]}"] .s-ven').count() == 1)
+    await pg.click(f'button[data-cal-giorno="{g["vecchio"]}"]'); await pg.wait_for_timeout(150)
+    testo = await pg.inner_text('#app')
+    verifica('tocco → "Galli · Venduto · 48 rate da 55" anche dopo 20 giorni', 'Galli' in testo and 'Venduto · 48 rate da 55' in testo, testo[-400:])
+    verifica('e il tasto per vedere i citofoni di quel giorno', await pg.locator(f'button[data-cal-citofoni="{g["vecchio"]}"]').count() == 1)
+    await pg.click(f'button[data-cal-citofoni="{g["vecchio"]}"]'); await pg.wait_for_timeout(250)
+    titolo = await pg.text_content('#titolo-lista')
+    verifica('→ il Giro di quel giorno, anche se più vecchio degli ultimi 7 lavorati', 'Galli' in await pg.inner_text('#lista-oggi') and titolo != 'Oggi', titolo)
+    # avanti di 6 mesi: il richiamo di "non era il momento" si vede
+    await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(150)
+    rich = await pg.evaluate("""(() => { const a = new Date(); const d = new Date(a.getFullYear(), a.getMonth() + 6, 1);
+      d.setDate(Math.min(a.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()""")
+    await pg.evaluate("""(r) => { const c = window.__folletto.stato.contatti.find((x) => x.identificativo === 'Rossi');
+      c.esitoApp = { risultato: 'non_momento', motivo: 'ci vuole pensare col marito' }; c.richiamo = { data: r, dopoDimostrazione: true }; }""", rich)
+    await pg.click('#nav button[data-vista="giro"]'); await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(150)
+    mese_ora = await pg.text_content('#cal-mese')
+    for _ in range(6):
+        await pg.click('button[data-cal-mese="1"]'); await pg.wait_for_timeout(80)
+    verifica('6 mesi avanti: il mese cambia', await pg.text_content('#cal-mese') != mese_ora)
+    verifica('6 mesi avanti: il richiamo di Rossi ha il ☎', await pg.locator(f'button[data-cal-giorno="{rich}"] .s-ric').count() == 1)
+    await pg.click(f'button[data-cal-giorno="{rich}"]'); await pg.wait_for_timeout(150)
+    verifica('tocco → "Richiamare · Rossi · ci vuole pensare col marito"', 'ci vuole pensare col marito' in await pg.inner_text('#app'))
+    fuori = await pg.evaluate("""[...document.querySelectorAll('.cal-griglia button')].filter((b) => {
+      const r = b.getBoundingClientRect(); return r.left < 0 || r.right > window.innerWidth || r.height < 48; }).length""")
+    verifica('le caselle stanno nello schermo e sono alte almeno 48 px (guanti)', fuori == 0, fuori)
     await ctx.close()
 
 
