@@ -622,8 +622,9 @@ async def prove_notifiche(b, url, pg_senza, errori):
     ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
     await ctx.grant_permissions(['notifications'], origin=url.rstrip('/'))
     await ctx.add_init_script(FINTO_PUSH)
+    await ctx.add_init_script("window.__ritardoRiprova = 600;")  # nelle prove i nuovi tentativi partono dopo 0,6 s
     chiamate = []
-    rete = {'ok': True}
+    rete = {'ok': True, 'rifiuta': 0}
 
     async def config(route):
         await route.fulfill(status=200, content_type='text/javascript',
@@ -639,6 +640,9 @@ async def prove_notifiche(b, url, pg_senza, errori):
         cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type'}
         if req.method == 'OPTIONS':
             await route.fulfill(status=204, headers=cors); return
+        if percorso == '/promemoria' and rete['rifiuta'] > 0:
+            rete['rifiuta'] -= 1
+            await route.fulfill(status=404, headers=cors, content_type='application/json', body='{"errore":"telefono non iscritto"}'); return
         risposte = {'/chiave': '{"chiave":"BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U"}',
                     '/iscrivi': '{"ok":true}', '/promemoria': '{"ok":true}', '/prova': '{"ok":true,"stato":201}'}
         await route.fulfill(status=200, headers=cors, content_type='application/json', body=risposte.get(percorso, '{}'))
@@ -672,6 +676,10 @@ async def prove_notifiche(b, url, pg_senza, errori):
     verifica('al servizio non arriva il cognome né la via', 'Rossi' not in corpo and 'Po' not in corpo and 'Stradella' not in corpo, corpo)
     id_rossi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Rossi').id")
     verifica('il codice del promemoria è l\'id casuale del contatto', lista and lista[0]['codice'] == id_rossi)
+    verifica('21/12: l\'elenco viaggia insieme all\'iscrizione del telefono', _json.loads(corpo).get('abbonamento', {}).get('endpoint', '').startswith('https://fcm.googleapis.com/'), corpo)
+    await pg.wait_for_timeout(300)
+    stato_invio = await pg.inner_text('#m-notifiche-invio') if await pg.locator('#m-notifiche-invio').count() else ''
+    verifica('Menu: "Ultimo invio al servizio: … · 1 promemoria"', 'Ultimo invio al servizio' in stato_invio and '1 promemoria' in stato_invio, stato_invio)
 
     n = len(chiamate)
     await pg.click('#m-notifiche-prova'); await pg.wait_for_timeout(500)
@@ -703,6 +711,29 @@ async def prove_notifiche(b, url, pg_senza, errori):
     await pg.evaluate("window.dispatchEvent(new Event('online'))"); await pg.wait_for_timeout(1800)
     ultimo = _json.loads([c[1] for c in chiamate if c[0] == '/promemoria'][-1])['promemoria']
     verifica('tornata la rete: l\'elenco (anche col nuovo appuntamento) parte da solo', len([x for x in ultimo if x['tipo'] == 'appuntamento']) == 2, ultimo)
+
+    # 21/12: il servizio rifiuta il primo invio (KV non vede ancora il telefono) → l'app riprova da sola
+    n = len([c for c in chiamate if c[0] == '/promemoria'])
+    rete['rifiuta'] = 1
+    await detta(pg, 'Civico 18 Neri appuntamento dopodomani alle 11')
+    # nessun tocco: il nuovo tentativo deve partire da solo (aprire il Menu farebbe ripartire l'invio)
+    await pg.wait_for_timeout(2200)
+    tentativi = [c for c in chiamate if c[0] == '/promemoria'][n:]
+    ultimo = _json.loads(tentativi[-1][1])['promemoria'] if tentativi else []
+    verifica('invio rifiutato → l\'app riprova da sola, senza toccare niente', len(tentativi) >= 2 and len([x for x in ultimo if x['tipo'] == 'appuntamento']) == 3, len(tentativi))
+    await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_timeout(400)
+    t = await pg.inner_text('#m-notifiche-invio')
+    verifica('dopo il nuovo tentativo il Menu torna "Ultimo invio al servizio"', 'Ultimo invio al servizio' in t and '4 promemoria' in t, t)
+    await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(200)
+
+    # Dani conferma e chiude subito l'app: l'invio parte alla chiusura, senza aspettare
+    n = len([c for c in chiamate if c[0] == '/promemoria'])
+    await detta(pg, 'Civico 20 Gialli appuntamento dopodomani alle 12')
+    await pg.evaluate("""Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));""")
+    await pg.wait_for_timeout(250)
+    verifica('app chiusa subito dopo la conferma: l\'elenco parte lo stesso', len([c for c in chiamate if c[0] == '/promemoria']) > n)
+    await pg.evaluate("Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })")
 
     # il segnale push arriva al service worker vero: il testo lo scrive il telefono
     cdp = await ctx.new_cdp_session(pg)

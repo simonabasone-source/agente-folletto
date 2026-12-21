@@ -123,10 +123,34 @@ export async function mandaPush(env, abbonamento, messaggio, ttlSecondi, fai = f
 }
 
 // ------------------------------------------------------------ archivio
-// Una sola voce "telefoni" con tutti i dispositivi: l'attività di ogni minuto legge una chiave sola
-// (il piano gratuito ha limiti stretti sulle letture "elenco" di KV).
-const leggiTelefoni = async (env) => (await env.NOTIFICHE.get('telefoni', 'json')) ?? {};
-const scriviTelefoni = (env, t) => env.NOTIFICHE.put('telefoni', JSON.stringify(t));
+// Ogni telefono ha la sua voce "tel:<id>" con iscrizione + promemoria, e "indice" elenca i telefoni.
+// L'app manda ogni volta iscrizione e promemoria insieme: il servizio scrive senza dover prima leggere.
+// (21/12: KV può far leggere per qualche secondo una copia vecchia; con la vecchia voce unica "telefoni"
+// un elenco mandato subito dopo l'iscrizione veniva rifiutato come "telefono non iscritto".)
+const chiaveTel = (id) => `tel:${id}`;
+const leggiIndice = async (env) => (await env.NOTIFICHE.get('indice', 'json')) ?? [];
+const leggiTel = (env, id) => env.NOTIFICHE.get(chiaveTel(id), 'json');
+const scriviTel = (env, id, tel) => env.NOTIFICHE.put(chiaveTel(id), JSON.stringify(tel));
+
+// aggiunge il telefono all'indice (se non c'è già); false se si superano i telefoni ammessi
+async function inIndice(env, id) {
+  const indice = await leggiIndice(env);
+  if (indice.includes(id)) return true;
+  if (indice.length >= MAX_DISPOSITIVI) return false;
+  await env.NOTIFICHE.put('indice', JSON.stringify([...indice, id]));
+  return true;
+}
+
+async function togliTelefono(env, id) {
+  await env.NOTIFICHE.delete(chiaveTel(id));
+  const indice = await leggiIndice(env);
+  if (indice.includes(id)) await env.NOTIFICHE.put('indice', JSON.stringify(indice.filter((x) => x !== id)));
+}
+
+function abbonamentoValido(a) {
+  if (!valido(a?.endpoint, 1000) || !a.endpoint.startsWith('https://') || !valido(a?.keys?.p256dh, 200) || !valido(a?.keys?.auth, 100)) return null;
+  return { endpoint: a.endpoint, keys: { p256dh: a.keys.p256dh, auth: a.keys.auth } };
+}
 
 const valido = (s, max = 100) => typeof s === 'string' && s.length > 0 && s.length <= max;
 
@@ -160,38 +184,36 @@ export async function gestisci(request, env, fai = fetch) {
   let dati;
   try { dati = await request.json(); } catch { return risposta({ errore: 'dati non leggibili' }, 400); }
   if (!valido(dati?.dispositivo, 64)) return risposta({ errore: 'dispositivo mancante' }, 400);
-  const telefoni = await leggiTelefoni(env);
-  const tel = telefoni[dati.dispositivo];
+  const id = dati.dispositivo;
 
-  if (url.pathname === '/iscrivi') {
-    const a = dati.abbonamento;
-    if (!valido(a?.endpoint, 1000) || !a.endpoint.startsWith('https://') || !valido(a?.keys?.p256dh, 200) || !valido(a?.keys?.auth, 100)) {
-      return risposta({ errore: 'abbonamento non valido' }, 400);
+  if (url.pathname === '/iscrivi' || url.pathname === '/promemoria') {
+    let lista = [];
+    if (url.pathname === '/promemoria') {
+      lista = promemoriaPuliti(dati.promemoria);
+      if (!lista) return risposta({ errore: 'elenco non valido' }, 400);
     }
-    if (!tel && Object.keys(telefoni).length >= MAX_DISPOSITIVI) return risposta({ errore: 'troppi telefoni iscritti' }, 403);
-    telefoni[dati.dispositivo] = { abbonamento: { endpoint: a.endpoint, keys: { p256dh: a.keys.p256dh, auth: a.keys.auth } }, promemoria: tel?.promemoria ?? [] };
-    await scriviTelefoni(env, telefoni);
-    return risposta({ ok: true });
-  }
-
-  if (!tel) return risposta({ errore: 'telefono non iscritto' }, 404);
-
-  if (url.pathname === '/promemoria') {
-    const lista = promemoriaPuliti(dati.promemoria);
-    if (!lista) return risposta({ errore: 'elenco non valido' }, 400);
-    tel.promemoria = lista;
-    await scriviTelefoni(env, telefoni);
+    let abbonamento = dati.abbonamento == null ? null : abbonamentoValido(dati.abbonamento);
+    if (dati.abbonamento != null && !abbonamento) return risposta({ errore: 'abbonamento non valido' }, 400);
+    if (!abbonamento) {
+      if (url.pathname === '/iscrivi') return risposta({ errore: 'abbonamento non valido' }, 400);
+      // app vecchia che manda solo l'elenco: serve l'iscrizione già salvata
+      abbonamento = (await leggiTel(env, id))?.abbonamento;
+      if (!abbonamento) return risposta({ errore: 'telefono non iscritto' }, 404);
+    }
+    if (!(await inIndice(env, id))) return risposta({ errore: 'troppi telefoni iscritti' }, 403);
+    await scriviTel(env, id, { abbonamento, promemoria: lista, aggiornato: Date.now() });
     return risposta({ ok: true, promemoria: lista.length });
   }
 
   if (url.pathname === '/prova') {
-    const stato = await mandaPush(env, tel.abbonamento, { tipo: 'prova', quando: Date.now() }, 600, fai);
+    const abbonamento = abbonamentoValido(dati.abbonamento) ?? (await leggiTel(env, id))?.abbonamento;
+    if (!abbonamento) return risposta({ errore: 'telefono non iscritto' }, 404);
+    const stato = await mandaPush(env, abbonamento, { tipo: 'prova', quando: Date.now() }, 600, fai);
     return risposta({ ok: stato < 300, stato });
   }
 
   if (url.pathname === '/disiscrivi') {
-    delete telefoni[dati.dispositivo];
-    await scriviTelefoni(env, telefoni);
+    await togliTelefono(env, id);
     return risposta({ ok: true });
   }
 
@@ -205,11 +227,11 @@ export async function gestisci(request, env, fai = fetch) {
 const chiaveMandato = (id, p) => `${id}|${p.tipo}|${p.codice}|${p.quando}`;
 
 export async function ogniMinuto(env, adesso = Date.now(), fai = fetch) {
-  const telefoni = await leggiTelefoni(env);
   const giaMandati = (await env.NOTIFICHE.get('mandati', 'json')) ?? {};
   const fatti = [];
-  let scaduti = false;
-  for (const [id, tel] of Object.entries(telefoni)) {
+  for (const id of await leggiIndice(env)) {
+    const tel = await leggiTel(env, id);
+    if (!tel) continue;
     for (const p of tel.promemoria ?? []) {
       if (p.quando > adesso + ANTICIPO_MS) continue; // non ancora
       if (adesso - p.quando > RITARDO_MASSIMO_MS) continue; // troppo vecchio: non si manda più
@@ -219,14 +241,13 @@ export async function ogniMinuto(env, adesso = Date.now(), fai = fetch) {
       const stato = await mandaPush(env, tel.abbonamento, p, 30 * 60, fai);
       giaMandati[ch] = adesso;
       fatti.push({ id, codice: p.codice, tipo: p.tipo, stato });
-      if (stato === 404 || stato === 410) { delete telefoni[id]; scaduti = true; break; } // iscrizione scaduta: l'app si reiscrive da sola
+      if (stato === 404 || stato === 410) { await togliTelefono(env, id); break; } // iscrizione scaduta: l'app si reiscrive da sola
     }
   }
   if (fatti.length) {
     for (const [ch, t] of Object.entries(giaMandati)) if (adesso - t > 24 * 3600 * 1000) delete giaMandati[ch];
     await env.NOTIFICHE.put('mandati', JSON.stringify(giaMandati));
   }
-  if (scaduti) await scriviTelefoni(env, telefoni);
   return fatti;
 }
 

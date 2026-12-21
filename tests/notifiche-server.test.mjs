@@ -6,14 +6,18 @@ import { gestisci, ogniMinuto, cifra, firmaVapid, nuoveChiavi, b64u, daB64u, pro
 const enc = new TextEncoder();
 const hmac = async (k, d) => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', k, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), d));
 
-function kvFinto() {
+// `vecchio`: per le chiavi indicate risponde ancora "non c'è" anche dopo una scrittura,
+// come KV di Cloudflare nei primi secondi (caso del 21/12)
+function kvFinto(vecchio = () => false) {
   const m = new Map();
   return {
     m,
-    get: async (k, tipo) => (m.has(k) ? (tipo === 'json' ? JSON.parse(m.get(k)) : m.get(k)) : null),
+    get: async (k, tipo) => (m.has(k) && !vecchio(k) ? (tipo === 'json' ? JSON.parse(m.get(k)) : m.get(k)) : null),
     put: async (k, v) => { m.set(k, v); },
+    delete: async (k) => { m.delete(k); },
   };
 }
+const voceTel = (env, id) => JSON.parse(env.NOTIFICHE.m.get(`tel:${id}`) ?? 'null');
 
 // Un "telefono" finto: chiavi come quelle che crea Chrome con pushManager.subscribe
 async function telefonoFinto(endpoint = 'https://fcm.googleapis.com/fcm/send/abc123') {
@@ -97,9 +101,10 @@ test('iscrizione e promemoria: il servizio salva solo codice, tipo e ora', async
     { codice: 'c2', tipo: 'boh', quando: 2000 },
   ] }), env);
   assert.equal((await r.json()).promemoria, 1);
-  const salvato = env.NOTIFICHE.m.get('telefoni');
+  const salvato = env.NOTIFICHE.m.get('tel:d1');
   assert.ok(!salvato.includes('Rossi') && !salvato.includes('Via Po'), 'niente dati del cliente nel servizio');
-  assert.deepEqual(JSON.parse(salvato).d1.promemoria, [{ codice: 'c1', tipo: 'appuntamento', quando: 1000 }]);
+  assert.deepEqual(voceTel(env, 'd1').promemoria, [{ codice: 'c1', tipo: 'appuntamento', quando: 1000 }]);
+  assert.deepEqual(JSON.parse(env.NOTIFICHE.m.get('indice')), ['d1']);
 });
 
 test('promemoria da un telefono non iscritto → rifiutato', async () => {
@@ -147,7 +152,7 @@ test('ogni minuto: manda solo i promemoria arrivati all\'ora, una volta sola', a
   // il minuto dopo non lo rimanda
   assert.equal((await ogniMinuto(env, T + 70000, f)).length, 0);
   // e l'elenco dell'app non è stato riscritto
-  assert.equal(JSON.parse(env.NOTIFICHE.m.get('telefoni')).d1.promemoria.length, 3);
+  assert.equal(voceTel(env, 'd1').promemoria.length, 3);
   // 5 minuti dopo parte il secondo
   assert.deepEqual((await ogniMinuto(env, T + 5 * 60000, f)).map((x) => x.codice), ['dopo']);
 });
@@ -173,7 +178,8 @@ test('ogni minuto: iscrizione scaduta (410) → telefono tolto, si reiscrive l\'
   await gestisci(richiesta('/iscrivi', { dispositivo: 'd1', abbonamento: tel.abbonamento }), env);
   await gestisci(richiesta('/promemoria', { dispositivo: 'd1', promemoria: [{ codice: 'a', tipo: 'appuntamento', quando: T }] }), env);
   await ogniMinuto(env, T, fetchFinto(410));
-  assert.deepEqual(JSON.parse(env.NOTIFICHE.m.get('telefoni')), {});
+  assert.equal(voceTel(env, 'd1'), null);
+  assert.deepEqual(JSON.parse(env.NOTIFICHE.m.get('indice')), []);
 });
 
 test('notifica di prova: arriva subito al telefono', async () => {
@@ -190,4 +196,32 @@ test('elenco promemoria: limiti e campi in più tolti', () => {
   assert.equal(promemoriaPuliti('x'), null);
   const tanti = Array.from({ length: 400 }, (_, i) => ({ codice: `c${i}`, tipo: 'frasi', quando: i }));
   assert.equal(promemoriaPuliti(tanti).length, 300);
+});
+
+test('21/12: elenco mandato subito dopo l\'iscrizione, mentre KV legge ancora la copia vecchia → accettato lo stesso', async () => {
+  const env = { NOTIFICHE: kvFinto((k) => k.startsWith('tel:')) }; // il telefono appena iscritto "non si vede" ancora
+  const t = await telefonoFinto();
+  await gestisci(richiesta('/iscrivi', { dispositivo: 'd1', abbonamento: t.abbonamento }), env);
+  const r = await gestisci(richiesta('/promemoria', { dispositivo: 'd1', abbonamento: t.abbonamento, promemoria: [{ codice: 'c', tipo: 'appuntamento', quando: 5 }] }), env);
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(env.NOTIFICHE.m.get('tel:d1')).promemoria.length, 1);
+});
+
+test('l\'elenco con l\'iscrizione dentro vale anche come iscrizione (telefono mai visto prima)', async () => {
+  const env = { NOTIFICHE: kvFinto() };
+  const t = await telefonoFinto();
+  const T = Date.UTC(2026, 11, 21, 12, 30);
+  const r = await gestisci(richiesta('/promemoria', { dispositivo: 'nuovo', abbonamento: t.abbonamento, promemoria: [{ codice: 'c', tipo: 'appuntamento', quando: T }] }), env);
+  assert.equal(r.status, 200);
+  const f = fetchFinto();
+  assert.equal((await ogniMinuto(env, T, f)).length, 1);
+});
+
+test('prova con l\'iscrizione dentro: funziona anche subito dopo l\'attivazione', async () => {
+  const env = { NOTIFICHE: kvFinto((k) => k.startsWith('tel:')) };
+  const t = await telefonoFinto();
+  await gestisci(richiesta('/iscrivi', { dispositivo: 'd1', abbonamento: t.abbonamento }), env);
+  const f = fetchFinto();
+  const r = await (await gestisci(richiesta('/prova', { dispositivo: 'd1', abbonamento: t.abbonamento }), env, f)).json();
+  assert.equal(r.ok, true);
 });
