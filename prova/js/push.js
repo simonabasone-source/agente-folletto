@@ -12,7 +12,8 @@ const RINFRESCO_MS = 60 * 60 * 1000; // anche senza cambiamenti l'elenco si rima
 async function chiama(percorso, dati, metodo = 'POST') {
   const r = await fetch(INDIRIZZO_SERVIZIO.replace(/\/$/, '') + percorso, metodo === 'GET'
     ? { method: 'GET' }
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dati) });
+    // keepalive: la richiesta arriva anche se Dani chiude l'app subito dopo aver confermato
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dati), keepalive: true });
   const corpo = await r.json().catch(() => ({}));
   return { stato: r.status, corpo };
 }
@@ -43,6 +44,7 @@ async function iscrivi(reg) {
   let ab = await reg.pushManager.getSubscription();
   if (!ab) ab = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chiaveDaB64u(corpo.chiave) });
   const r = await chiama('/iscrivi', { dispositivo: await dispositivo(), abbonamento: ab.toJSON() });
+  // (l'elenco dei promemoria parte subito dopo, con l'iscrizione dentro)
   if (r.stato !== 200) throw new Error(r.corpo.errore || `Iscrizione rifiutata (${r.stato})`);
   await db.scriviMeta('pushAttivo', true);
   await db.scriviMeta('promemoriaInviati', null); // al prossimo giro l'elenco si manda di sicuro
@@ -57,9 +59,14 @@ export async function attiva() {
 }
 
 export async function prova() {
-  const r = await chiama('/prova', { dispositivo: await dispositivo() });
+  const reg = await navigator.serviceWorker.ready;
+  const ab = await reg.pushManager.getSubscription();
+  const r = await chiama('/prova', { dispositivo: await dispositivo(), abbonamento: ab ? ab.toJSON() : undefined });
   return r.stato === 200 && r.corpo.ok;
 }
+
+// Ultimo invio dell'elenco al servizio, per la riga nel Menu: { quando, ok, promemoria }
+export const ultimoInvio = () => db.leggiMeta('pushUltimoInvio', null);
 
 // Manda al servizio l'elenco dei promemoria se è cambiato (o se è passata un'ora).
 // `extra` (frasi da mandare, anticipo) resta sul telefono: lo legge il service worker per scrivere il testo.
@@ -73,11 +80,19 @@ export async function sincronizza(lista, extra, adesso = Date.now()) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'senza-rete';
 
   const reg = await navigator.serviceWorker.ready;
-  if (!(await reg.pushManager.getSubscription())) await iscrivi(reg); // iscrizione persa (Chrome a volte la rinnova)
-  const dati = { dispositivo: await dispositivo(), promemoria: lista };
-  let r = await chiama('/promemoria', dati);
-  if (r.stato === 404) { await iscrivi(reg); r = await chiama('/promemoria', dati); } // il servizio l'aveva tolta (scaduta)
-  if (r.stato !== 200) return 'errore';
+  let ab = await reg.pushManager.getSubscription();
+  if (!ab) { await iscrivi(reg); ab = await reg.pushManager.getSubscription(); } // iscrizione persa (Chrome a volte la rinnova)
+  // l'iscrizione viaggia insieme all'elenco: il servizio non deve ritrovarla nel suo archivio (21/12)
+  let r;
+  try {
+    r = await chiama('/promemoria', { dispositivo: await dispositivo(), abbonamento: ab.toJSON(), promemoria: lista });
+  } catch (e) {
+    await db.scriviMeta('pushUltimoInvio', { quando: adesso, ok: false, promemoria: lista.length });
+    throw e;
+  }
+  const ok = r.stato === 200;
+  await db.scriviMeta('pushUltimoInvio', { quando: adesso, ok, promemoria: lista.length });
+  if (!ok) return 'errore';
   await db.scriviMeta('promemoriaInviati', { json, quando: adesso });
   return 'inviato';
 }
