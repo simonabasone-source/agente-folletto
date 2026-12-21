@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.10.0',
+    righe: [
+      'Notifiche vere anche a telefono bloccato: Menu → Attiva le notifiche.',
+      'Ti avvisa 30 minuti prima di ogni appuntamento o ripasso con l\'ora, e alle 19:30 se hai frasi da mandare a Simona.',
+    ],
+  },
+  {
     versione: '1.9.14',
     righe: [
       'Anche il numero detto subito dopo il cognome va nel civico: "Lettieri 14 assente".',

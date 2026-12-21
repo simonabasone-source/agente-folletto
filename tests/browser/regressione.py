@@ -586,12 +586,152 @@ async def main():
         esito = await pg2.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Civico 3').esito")
         verifica('Annulla dopo la tastiera chiusa: Civico 3 torna assente', esito == 'assente', esito)
         await ctx2.close()
+
+        await prove_notifiche(b, url, pg, errori)
         await b.close()
     srv.shutdown()
 
     falliti = [r for r in RISULTATI if not r[1]]
     print(f'\n{len(RISULTATI) - len(falliti)}/{len(RISULTATI)} prove superate')
     sys.exit(1 if falliti else 0)
+
+
+SERVIZIO_FINTO = 'https://notifiche.prova.invalid'
+
+# Telefono finto per le notifiche: il servizio push di Google non c'è nel browser di prova,
+# quindi l'iscrizione viene simulata (solo nella pagina; il service worker resta quello vero).
+FINTO_PUSH = """(() => {
+  const ab = { endpoint: 'https://fcm.googleapis.com/fcm/send/finto',
+    toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'BPfinto', auth: 'authfinto' } }; } };
+  if (window.PushManager) {
+    PushManager.prototype.subscribe = async function () { localStorage.setItem('__iscritto', '1'); return ab; };
+    PushManager.prototype.getSubscription = async function () { return localStorage.getItem('__iscritto') ? ab : null; };
+  }
+})();"""
+
+
+async def prove_notifiche(b, url, pg_senza, errori):
+    print('Notifiche vere (v1.10.0)')
+    # senza indirizzo del servizio (come oggi nell'app di Dani) nel Menu non compare niente
+    await pg_senza.click('#nav button[data-vista="menu"]'); await pg_senza.wait_for_timeout(200)
+    verifica('servizio non configurato: nel Menu nessuna voce Notifiche', await pg_senza.locator('#m-notifiche').count() == 0)
+    await pg_senza.click('#nav button[data-vista="giro"]')
+
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+    await ctx.grant_permissions(['notifications'], origin=url.rstrip('/'))
+    await ctx.add_init_script(FINTO_PUSH)
+    chiamate = []
+    rete = {'ok': True}
+
+    async def config(route):
+        await route.fulfill(status=200, content_type='text/javascript',
+                            body=f"export const INDIRIZZO_SERVIZIO = '{SERVIZIO_FINTO}';")
+
+    async def servizio(route):
+        req = route.request
+        if not rete['ok']:
+            await route.abort(); return
+        percorso = req.url.replace(SERVIZIO_FINTO, '')
+        corpo = req.post_data or ''
+        chiamate.append((percorso, corpo))
+        cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type'}
+        if req.method == 'OPTIONS':
+            await route.fulfill(status=204, headers=cors); return
+        risposte = {'/chiave': '{"chiave":"BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U"}',
+                    '/iscrivi': '{"ok":true}', '/promemoria': '{"ok":true}', '/prova': '{"ok":true,"stato":201}'}
+        await route.fulfill(status=200, headers=cors, content_type='application/json', body=risposte.get(percorso, '{}'))
+
+    await ctx.route('**/js/push-config.js', config)
+    await ctx.route(SERVIZIO_FINTO + '/**', servizio)
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    await pg.evaluate("navigator.serviceWorker.ready"); await pg.wait_for_timeout(300)
+
+    await detta(pg, 'Adesso Stradella via Po')
+    await detta(pg, 'Civico 12 Rossi appuntamento domani alle 15')
+    await pg.wait_for_timeout(1800)
+    verifica('notifiche non ancora attivate: l\'app non manda niente al servizio', not chiamate, chiamate)
+
+    await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_timeout(400)
+    verifica('Menu: tasto "Attiva le notifiche"', await pg.is_visible('#m-notifiche-attiva'))
+    await pg.click('#m-notifiche-attiva'); await pg.wait_for_timeout(800)
+    percorsi = [c[0] for c in chiamate if c[0] != '']
+    verifica('attivazione: chiede la chiave e iscrive il telefono', percorsi[:2] == ['/chiave', '/iscrivi'], percorsi)
+    verifica('dopo l\'attivazione il Menu dice "Notifiche attive"', 'Notifiche attive' in await pg.inner_text('#m-notifiche'))
+    await pg.wait_for_timeout(500)
+    inviati = [c[1] for c in chiamate if c[0] == '/promemoria']
+    verifica('attivazione: l\'elenco dei promemoria parte subito', len(inviati) >= 1, chiamate)
+    corpo = inviati[-1] if inviati else '{}'
+    atteso = await pg.evaluate("(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 14, 30).getTime(); })()")
+    import json as _json
+    lista = _json.loads(corpo).get('promemoria', [])
+    verifica('appuntamento domani alle 15 → promemoria domani alle 14:30', len(lista) == 1 and lista[0]['tipo'] == 'appuntamento' and lista[0]['quando'] == atteso, lista)
+    verifica('al servizio non arriva il cognome né la via', 'Rossi' not in corpo and 'Po' not in corpo and 'Stradella' not in corpo, corpo)
+    id_rossi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Rossi').id")
+    verifica('il codice del promemoria è l\'id casuale del contatto', lista and lista[0]['codice'] == id_rossi)
+
+    n = len(chiamate)
+    await pg.click('#m-notifiche-prova'); await pg.wait_for_timeout(500)
+    verifica('tasto "Manda una notifica di prova" → richiesta al servizio', any(c[0] == '/prova' for c in chiamate[n:]))
+
+    # nessuna modifica → nessun nuovo invio (non si chiama il servizio a ogni tocco)
+    n = len([c for c in chiamate if c[0] == '/promemoria'])
+    await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(1800)
+    verifica('nessuna modifica: l\'elenco non viene rimandato', len([c for c in chiamate if c[0] == '/promemoria']) == n)
+
+    # Dani sposta l'appuntamento alle 17 → l'elenco nuovo parte da solo
+    await riga(pg, 'Rossi'); await pg.wait_for_timeout(200)
+    await pg.fill('#s-ora', '17:00'); await pg.dispatch_event('#s-ora', 'change')
+    await pg.click('#s-conferma'); await pg.wait_for_timeout(1800)
+    ultimo = _json.loads([c[1] for c in chiamate if c[0] == '/promemoria'][-1])['promemoria']
+    atteso17 = atteso + 120 * 60000  # 16:30 di domani
+    app_rossi = [x for x in ultimo if x['codice'] == id_rossi]
+    verifica('appuntamento spostato alle 17 → promemoria rimandato alle 16:30', app_rossi and app_rossi[0]['quando'] == atteso17, ultimo)
+    # l'ora corretta a mano è una frase da mandare a Simona → promemoria delle 19:30
+    verifica('ora corretta a mano = frase da mandare → promemoria delle 19:30', any(x['tipo'] == 'frasi' for x in ultimo), ultimo)
+
+    # senza rete: niente avviso rosso, niente errore da mandare a Simona
+    rete['ok'] = False
+    prima = await pg.evaluate("window.__folletto.stato.errori.length")
+    await detta(pg, 'Civico 16 Verdi appuntamento dopodomani alle 10'); await pg.wait_for_timeout(2000)
+    verifica('servizio irraggiungibile: nessun errore annotato', await pg.evaluate("window.__folletto.stato.errori.length") == prima)
+    verifica('servizio irraggiungibile: nessun avviso rosso', await pg.locator('#toast.errore').count() == 0)
+    rete['ok'] = True
+    await pg.evaluate("window.dispatchEvent(new Event('online'))"); await pg.wait_for_timeout(1800)
+    ultimo = _json.loads([c[1] for c in chiamate if c[0] == '/promemoria'][-1])['promemoria']
+    verifica('tornata la rete: l\'elenco (anche col nuovo appuntamento) parte da solo', len([x for x in ultimo if x['tipo'] == 'appuntamento']) == 2, ultimo)
+
+    # il segnale push arriva al service worker vero: il testo lo scrive il telefono
+    cdp = await ctx.new_cdp_session(pg)
+    registrazioni = []
+    cdp.on('ServiceWorker.workerRegistrationUpdated', lambda e: registrazioni.extend(e['registrations']))
+    await cdp.send('ServiceWorker.enable'); await pg.wait_for_timeout(300)
+    reg = next((r for r in registrazioni if not r.get('isDeleted')), None)
+
+    async def push(dati):
+        await pg.evaluate("navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.forEach((n) => n.close()))")
+        await cdp.send('ServiceWorker.deliverPushMessage', {'origin': url.rstrip('/'), 'registrationId': reg['registrationId'], 'data': _json.dumps(dati)})
+        for _ in range(20):
+            await pg.wait_for_timeout(150)
+            l = await pg.evaluate("navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((l) => l.map((n) => [n.title, n.body]))")
+            if l:
+                return l
+        return []
+
+    if not reg:
+        verifica('service worker trovato per la prova del segnale push', False, registrazioni)
+    else:
+        l = await push({'tipo': 'appuntamento', 'codice': id_rossi, 'quando': atteso17})
+        verifica('segnale push → "Appuntamento alle 17:00 · Rossi · Via Po 12, Stradella" scritto dal telefono',
+                 l == [['Appuntamento alle 17:00', 'Rossi · Via Po 12, Stradella']], l)
+        l = await push({'tipo': 'appuntamento', 'codice': 'non-esiste', 'quando': atteso17})
+        verifica('segnale per un appuntamento cancellato → "Promemoria cambiato"', l and l[0][0] == 'Promemoria cambiato', l)
+        l = await push({'tipo': 'frasi', 'codice': 'frasi-x', 'quando': 0})
+        verifica('segnale delle 19:30 → "1 frase da mandare a Simona" (contata sul telefono)', l and l[0][0] == '1 frase da mandare a Simona', l)
+        l = await push({'tipo': 'prova'})
+        verifica('notifica di prova → "Notifiche attive"', l and l[0][0] == 'Notifiche attive', l)
+    await ctx.close()
 
 
 if __name__ == '__main__':
