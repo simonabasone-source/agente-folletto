@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.11.0',
+    righe: [
+      'Sopra la lista ci sono i filtri: tocca "Appuntamenti" (o Assenti, Ripassi, Non interessati) per vedere solo quelli.',
+      'Tocca di nuovo lo stesso filtro, o "Tutti", per tornare a vedere tutto. Quando detti, la lista torna da sola su "Tutti".',
+    ],
+  },
+  {
     versione: '1.10.0',
     righe: [
       'Notifiche vere anche a telefono bloccato: Menu → Attiva le notifiche.',
