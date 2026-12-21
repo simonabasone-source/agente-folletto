@@ -60,7 +60,11 @@ async function avvio() {
       reg.update().catch(() => {});
       // controlla gli aggiornamenti ogni 15 minuti e ogni volta che Dani riprende in mano il telefono
       setInterval(() => reg.update().catch(() => {}), 15 * 60 * 1000);
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => {}); aggiornaPromemoria(); } });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') { reg.update().catch(() => {}); aggiornaPromemoria(); }
+        // Dani chiude l'app o blocca il telefono: quello che è cambiato parte subito, senza aspettare
+        else if (push.configurato()) mandaPromemoria();
+      });
     }).catch(() => {});
     // nuova versione installata: notifica nella campanella (mai ricarica automatica)
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (avevaVersione) segnalaAggiornamento(); });
@@ -163,17 +167,33 @@ function render() {
 // ---------------------------------------------------------------- notifiche vere (v1.10.0)
 // Dopo ogni modifica (ogni render) l'elenco dei promemoria viene ricalcolato e, se è cambiato,
 // mandato al servizio Cloudflare: solo codice casuale, tipo e ora. Senza rete si riprova dopo.
-let timerPromemoria = null;
+// Se l'invio non riesce (niente campo, servizio lento) si riprova da soli: dopo 30 s, 1, 2, 5 e poi ogni 10 minuti
+// (21/12: un invio fallito non veniva più ripetuto finché l'app non si riapriva, e l'avviso delle 13:00 non è partito).
+const RIPROVE_MS = [30e3, 60e3, 120e3, 300e3, 600e3];
+let timerPromemoria = null, timerRiprova = null, tentativi = 0;
 function aggiornaPromemoria(subito = false) {
   if (!push.configurato()) return;
   clearTimeout(timerPromemoria);
-  timerPromemoria = setTimeout(async () => {
-    try {
-      const frasi = daSegnalare().length;
-      const lista = promemoriaDaProgrammare(stato.contatti, frasi, new Date());
-      await push.sincronizza(lista, { frasi, anticipo: ANTICIPO_MINUTI });
-    } catch { /* rete o servizio non raggiungibili: si riprova al prossimo cambiamento o tra un'ora */ }
-  }, subito ? 0 : 1500);
+  timerPromemoria = setTimeout(mandaPromemoria, subito ? 0 : 500);
+}
+
+async function mandaPromemoria() {
+  clearTimeout(timerPromemoria);
+  let esito;
+  try {
+    const frasi = daSegnalare().length;
+    const lista = promemoriaDaProgrammare(stato.contatti, frasi, new Date());
+    esito = await push.sincronizza(lista, { frasi, anticipo: ANTICIPO_MINUTI });
+  } catch { esito = 'errore'; }
+  clearTimeout(timerRiprova);
+  if (esito === 'errore' || esito === 'senza-rete') {
+    const attesa = (window.__ritardoRiprova ?? null) ?? RIPROVE_MS[Math.min(tentativi, RIPROVE_MS.length - 1)];
+    tentativi += 1;
+    timerRiprova = setTimeout(mandaPromemoria, attesa);
+  } else {
+    tentativi = 0;
+  }
+  if ($('#m-notifiche-invio')) disegnaNotificheMenu();
 }
 
 // ---------------------------------------------------------------- giro
@@ -756,7 +776,14 @@ async function disegnaNotificheMenu() {
   const spiega = `<p class="nota">Ti avvisa ${ANTICIPO_MINUTI === 60 ? '1 ora' : `${ANTICIPO_MINUTI} minuti`} prima di ogni appuntamento o ripasso con l'ora, e alle ${ORA_FRASI} se ci sono frasi da mandare a Simona. Arrivano anche a telefono bloccato.</p>`;
   if (st === 'non-supportato') box.innerHTML = '<p class="nota">Questo telefono o browser non permette le notifiche. Apri l\'app con Chrome.</p>';
   else if (st === 'negato') box.innerHTML = '<p class="nota">Le notifiche sono bloccate. Per sbloccarle: Impostazioni del telefono → App → Chrome → Notifiche → consenti, poi torna qui.</p>';
-  else if (st === 'attivo') box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;
+  else if (st === 'attivo') {
+    const u = await push.ultimoInvio().catch(() => null);
+    const quando = u ? `${dataBreve(isoDate(new Date(u.quando)))} ${isoTime(new Date(u.quando))}` : '';
+    const invio = !u ? 'Promemoria non ancora mandati al servizio.'
+      : u.ok ? `Ultimo invio al servizio: ${quando} · ${u.promemoria === 1 ? '1 promemoria' : `${u.promemoria} promemoria`}.`
+        : `Ultimo invio non riuscito (${quando}): riprovo da solo appena c'è rete.`;
+    box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p><p class="nota" id="m-notifiche-invio"${u && !u.ok ? ' style="color:var(--rosso)"' : ''}>${esc(invio)}</p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;
+  }
   else box.innerHTML = `<button class="menu-voce" id="m-notifiche-attiva" style="border:2px solid var(--verde, #2e7d32);font-weight:700">Attiva le notifiche</button>${spiega}`;
   $('#m-notifiche-attiva')?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
