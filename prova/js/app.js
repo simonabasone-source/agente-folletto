@@ -14,7 +14,7 @@ import { daAggiornare, analizzaEsito, RISULTATI, RICHIAMO_BASE_MESI, mesiDopo } 
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.13.0 (Step 2) - COPIA DI PROVA';
+const VERSIONE_APP = '1.13.1 (Step 2) - COPIA DI PROVA';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -838,7 +838,7 @@ function htmlCalendario(riga) {
       s.app && `<span class="s-app">${s.app}</span>`,
       s.rip && `<span class="s-rip">${s.rip}</span>`,
       s.ric && '<span class="s-ric">☎</span>',
-      s.venduti && '<span class="s-ven">✓</span>',
+      s.venduti && '<span class="s-ven">€</span>',
     ].filter(Boolean).join('');
     const classi = [d === g && 'oggi', d === scelto && 'scelto', s.citofoni && 'lavorato'].filter(Boolean).join(' ');
     return `<button type="button" data-cal-giorno="${d}" class="${classi}"><span class="n">${Number(d.slice(8))}</span><span class="segni">${marchi}</span></button>`;
@@ -862,7 +862,7 @@ function htmlCalendario(riga) {
         ${INIZIALI.map((i) => `<span class="cal-iniz">${i}</span>`).join('')}
         ${grigliaMese(mese).flat().map(casella).join('')}
       </div>
-      <p class="nota cal-legenda"><span class="s-app">1</span> appuntamenti · <span class="s-rip">1</span> ripassi · <span class="s-ric">☎</span> richiami · <span class="s-ven">✓</span> venduto</p>
+      <p class="nota cal-legenda"><span class="s-app">1</span> appuntamenti · <span class="s-rip">1</span> ripassi · <span class="s-ric">☎</span> richiami · <span class="s-ven">€</span> venduto</p>
     </div>
     <div class="giorno-titolo" id="cal-giorno">${esc(etichetta)}</div>
     ${voci.length ? `<ul class="lista">${voci.map(riga).join('')}</ul>` : '<p class="vuoto">Niente in programma in questo giorno.</p>'}
@@ -872,7 +872,8 @@ function htmlCalendario(riga) {
 // ---------------------------------------------------------------- agenda
 function htmlAgenda() {
   const g = oggi();
-  const voci = vociAgenda(stato.contatti, g);
+  // da domani: oggi è già sotto il calendario (Simona 21/12: "prossimi giorni dovrebbe partire da martedì")
+  const voci = vociAgenda(stato.contatti, addDays(g, 1));
   const gruppi = raggruppaPerGiorno(voci);
   const sospesi = stato.contatti.filter((c) => !c.confermato).sort((a, b) => a.creato.localeCompare(b.creato));
   const fissare = daFissare(stato.contatti);
