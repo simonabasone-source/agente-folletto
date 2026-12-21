@@ -768,6 +768,12 @@ async def prove_calendario(b, url, errori):
       let t = ''; for (let n = h?.nextElementSibling; n && n.tagName !== 'H2'; n = n.nextElementSibling) t += n.textContent; return t; })()""")
     verifica('"Prossimi giorni" non ripete oggi (Morandi è solo sotto il calendario)', 'Morandi' not in dopo and 'Morandi' in await pg.inner_text('#app'), dopo[:200])
     if g['domani'][:7] == g['mese']:
+        await pg.click(f'button[data-cal-giorno="{g["domani"]}"]'); await pg.wait_for_timeout(150)
+        dopo = await pg.evaluate("""(() => { const h = [...document.querySelectorAll('#app h2')].find((x) => x.textContent.trim().toLowerCase() === 'prossimi giorni');
+          let t = ''; for (let n = h?.nextElementSibling; n && n.tagName !== 'H2'; n = n.nextElementSibling) t += n.textContent; return t; })()""")
+        verifica('scelto domani: Rossi sotto il calendario, non ripetuto in "Prossimi giorni"', 'Rossi' not in dopo and 'Nessun altro appuntamento' in dopo, dopo[:200])
+        await pg.click(f'button[data-cal-giorno="{g["oggi"]}"]'); await pg.wait_for_timeout(150)
+    if g['domani'][:7] == g['mese']:
         verifica('domani: segno di 1 appuntamento', await pg.inner_text(f'button[data-cal-giorno="{g["domani"]}"] .segni') == '1')
         await pg.click(f'button[data-cal-giorno="{g["domani"]}"]'); await pg.wait_for_timeout(150)
         verifica('tocco su domani → sotto c\'è Rossi', 'Rossi' in await pg.inner_text('#app'))

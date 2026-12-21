@@ -14,7 +14,7 @@ import { daAggiornare, analizzaEsito, RISULTATI, RICHIAMO_BASE_MESI, mesiDopo } 
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.13.1 (Step 2)';
+const VERSIONE_APP = '1.13.2 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -873,7 +873,9 @@ function htmlCalendario(riga) {
 function htmlAgenda() {
   const g = oggi();
   // da domani: oggi è già sotto il calendario (Simona 21/12: "prossimi giorni dovrebbe partire da martedì")
-  const voci = vociAgenda(stato.contatti, addDays(g, 1));
+  // e senza il giorno scelto nel calendario, che è già lì sopra (Simona 21/12: scelto il 22, non deve ripetersi)
+  const scelto = stato.calGiorno ?? g;
+  const voci = vociAgenda(stato.contatti, addDays(g, 1)).filter((v) => v.data !== scelto);
   const gruppi = raggruppaPerGiorno(voci);
   const sospesi = stato.contatti.filter((c) => !c.confermato).sort((a, b) => a.creato.localeCompare(b.creato));
   const fissare = daFissare(stato.contatti);
@@ -905,7 +907,7 @@ function htmlAgenda() {
   if (sospesi.length) h += `<h2 style="color:var(--rosso)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
   h += htmlCalendario(riga);
   h += '<h2>Prossimi giorni</h2>';
-  if (!gruppi.length) h += '<p class="vuoto">Nessun appuntamento in agenda.</p>';
+  if (!gruppi.length) h += `<p class="vuoto">${scelto > g ? 'Nessun altro appuntamento in agenda.' : 'Nessun appuntamento in agenda.'}</p>`;
   for (const [data, vv] of gruppi) {
     const etichetta = data === g ? `Oggi · ${dataEstesa(data)}` : data === addDays(g, 1) ? `Domani · ${dataEstesa(data)}` : dataEstesa(data);
     h += `<div class="giorno-titolo ${data === g ? 'oggi' : ''}">${esc(etichetta)}</div><ul class="lista">${vv.map(riga).join('')}</ul>`;
