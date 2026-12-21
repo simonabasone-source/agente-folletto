@@ -175,3 +175,9 @@ details.via .lista .ora { font-size: 1.25rem; }
 /* la barretta gialla del condominio vince sul colore dell'esito */
 .lista li.in-condominio { border-left-color: #c9a227; }
 .lista li.in-condominio.da-confermare { border-left: 5px solid #c9a227; }
+
+/* Step 2: com'è andata */
+.striscia-esito { width: 100%; margin: 8px 0 0; min-height: 52px; background: #fff7ed; border: 2px solid #c2410c; color: #9a3412; font-weight: 700; border-radius: 12px; text-align: left; padding: 0 14px; font-size: 1rem; }
+.esiti-app button { min-height: 56px; }
+.esiti-app button.scelto { background: var(--verde); color: #fff; }
+.esiti-app button[data-risultato="spostato"] { border-style: dashed; }
