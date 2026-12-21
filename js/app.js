@@ -753,7 +753,7 @@ async function disegnaNotificheMenu() {
   let st;
   try { st = await push.statoNotifiche(); } catch { st = 'spento'; }
   if (!$('#m-notifiche')) return; // nel frattempo Dani ha cambiato schermata
-  const spiega = `<p class="nota">Ti avvisa ${ANTICIPO_MINUTI} minuti prima di ogni appuntamento o ripasso con l'ora, e alle ${ORA_FRASI} se ci sono frasi da mandare a Simona. Arrivano anche a telefono bloccato.</p>`;
+  const spiega = `<p class="nota">Ti avvisa ${ANTICIPO_MINUTI === 60 ? '1 ora' : `${ANTICIPO_MINUTI} minuti`} prima di ogni appuntamento o ripasso con l'ora, e alle ${ORA_FRASI} se ci sono frasi da mandare a Simona. Arrivano anche a telefono bloccato.</p>`;
   if (st === 'non-supportato') box.innerHTML = '<p class="nota">Questo telefono o browser non permette le notifiche. Apri l\'app con Chrome.</p>';
   else if (st === 'negato') box.innerHTML = '<p class="nota">Le notifiche sono bloccate. Per sbloccarle: Impostazioni del telefono → App → Chrome → Notifiche → consenti, poi torna qui.</p>';
   else if (st === 'attivo') box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;

@@ -7,7 +7,7 @@
 // Per aggiungere una notifica nuova (Step 2: ripassi del giorno, riordini…) basta aggiungere
 // qui un tipo di promemoria e il suo testo in testo-notifica.js: il servizio Cloudflare non cambia.
 
-export const ANTICIPO_MINUTI = 30; // appuntamento alle 15:00 → avviso alle 14:30 (scelta del 21/12, da confermare con Dani)
+export const ANTICIPO_MINUTI = 60; // appuntamento alle 15:00 → avviso alle 14:00 (scelto da Dani il 21/12)
 export const ORA_FRASI = '19:30'; // promemoria serale delle frasi da mandare a Simona
 export const GIORNI_AVANTI = 30; // promemoria oltre questo orizzonte arrivano con le sincronizzazioni dei giorni dopo
 export const MAX_PROMEMORIA = 250;

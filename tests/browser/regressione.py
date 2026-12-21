@@ -663,10 +663,10 @@ async def prove_notifiche(b, url, pg_senza, errori):
     inviati = [c[1] for c in chiamate if c[0] == '/promemoria']
     verifica('attivazione: l\'elenco dei promemoria parte subito', len(inviati) >= 1, chiamate)
     corpo = inviati[-1] if inviati else '{}'
-    atteso = await pg.evaluate("(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 14, 30).getTime(); })()")
+    atteso = await pg.evaluate("(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 14, 0).getTime(); })()")
     import json as _json
     lista = _json.loads(corpo).get('promemoria', [])
-    verifica('appuntamento domani alle 15 → promemoria domani alle 14:30', len(lista) == 1 and lista[0]['tipo'] == 'appuntamento' and lista[0]['quando'] == atteso, lista)
+    verifica('appuntamento domani alle 15 → promemoria domani alle 14 (1 ora prima)', len(lista) == 1 and lista[0]['tipo'] == 'appuntamento' and lista[0]['quando'] == atteso, lista)
     verifica('al servizio non arriva il cognome né la via', 'Rossi' not in corpo and 'Po' not in corpo and 'Stradella' not in corpo, corpo)
     id_rossi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Rossi').id")
     verifica('il codice del promemoria è l\'id casuale del contatto', lista and lista[0]['codice'] == id_rossi)
@@ -685,9 +685,9 @@ async def prove_notifiche(b, url, pg_senza, errori):
     await pg.fill('#s-ora', '17:00'); await pg.dispatch_event('#s-ora', 'change')
     await pg.click('#s-conferma'); await pg.wait_for_timeout(1800)
     ultimo = _json.loads([c[1] for c in chiamate if c[0] == '/promemoria'][-1])['promemoria']
-    atteso17 = atteso + 120 * 60000  # 16:30 di domani
+    atteso17 = atteso + 120 * 60000  # 16:00 di domani
     app_rossi = [x for x in ultimo if x['codice'] == id_rossi]
-    verifica('appuntamento spostato alle 17 → promemoria rimandato alle 16:30', app_rossi and app_rossi[0]['quando'] == atteso17, ultimo)
+    verifica('appuntamento spostato alle 17 → promemoria rimandato alle 16', app_rossi and app_rossi[0]['quando'] == atteso17, ultimo)
     # l'ora corretta a mano è una frase da mandare a Simona → promemoria delle 19:30
     verifica('ora corretta a mano = frase da mandare → promemoria delle 19:30', any(x['tipo'] == 'frasi' for x in ultimo), ultimo)
 

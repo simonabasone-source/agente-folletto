@@ -86,13 +86,13 @@ async function preparaNotifica(msg) {
     extra = (await leggi(dbx, 'meta', 'promemoriaTelefono'))?.v ?? null;
     dbx.close();
   }
-  return testoNotifica(msg, contatto, extra?.frasi ?? 0, extra?.anticipo ?? 30);
+  return testoNotifica(msg, contatto, extra?.frasi ?? 0, extra?.anticipo ?? 60);
 }
 
 self.addEventListener('push', (e) => {
   let msg = {};
   try { msg = e.data ? e.data.json() : {}; } catch { msg = {}; }
-  e.waitUntil(preparaNotifica(msg).catch(() => testoNotifica({}, null, 0, 30)).then((t) => self.registration.showNotification(t.titolo, {
+  e.waitUntil(preparaNotifica(msg).catch(() => testoNotifica({}, null, 0, 60)).then((t) => self.registration.showNotification(t.titolo, {
     body: t.corpo,
     tag: t.tag,
     renotify: true,
