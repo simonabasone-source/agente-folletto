@@ -10,6 +10,8 @@
 // Conta anche la via (e il paese): "Civico 3 assente" in Via Sicilia NON è il
 // "Civico 3" di Via Po dettato un'ora prima (Dani 01/12).
 
+import { rifissato } from './esito.js';
+
 const norm = (s) => (s ?? '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
 
 export function candidati(contatti, it, giorno) {
@@ -43,7 +45,8 @@ export function applica(vecchio, it, now) {
   // (così una correzione del cognome non ancora mandata a Simona non si perde)
   n.letto = it.esitoSottinteso ? { ...(vecchio.letto ?? {}) }
     : { ...(vecchio.letto ?? {}), esito: it.esito ?? null, data: it.data ?? null, ora: it.ora ?? null, daFissare: !!it.daFissare };
-  return n;
+  if (it.alVolo) n.alVolo = true;
+  return rifissato(vecchio, n, now);
 }
 
 // Civico corretto a mano dalla scheda (Dani 02/12: "se sbaglio il civico non riesco a cambiarlo").
