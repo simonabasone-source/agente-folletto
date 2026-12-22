@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.14.0',
+    righe: [
+      'Backup automatico: se perdi il telefono ritrovi clienti e appuntamenti su quello nuovo. Menu → Attiva il backup automatico.',
+      'Ti propone una password: scrivila su carta e tienila a casa. Senza quella i dati non li apre nessuno.',
+    ],
+  },
+  {
     versione: '1.13.3',
     righe: [
       'Anche con "Altro" e "Dimostrativo / offerta" puoi scegliere quando richiamare: tra 1, 3, 6 mesi o un giorno preciso.',

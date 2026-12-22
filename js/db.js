@@ -1,7 +1,11 @@
 // Database locale (IndexedDB). Tutto resta sul telefono.
 
 const NOME = 'agente-folletto';
+export const NOME_ARCHIVIO = NOME; // nella copia di prova è diverso: i suoi backup restano separati
 const VERSIONE = 1;
+// Cose che valgono solo per QUESTO telefono: non vanno nei backup. Se finissero su un altro telefono,
+// i due userebbero lo stesso codice e uno ruberebbe le notifiche all'altro.
+const SOLO_QUI = new Set(['backupCloud', 'backupVecchio', 'pushDispositivo', 'pushAttivo', 'pushUltimoInvio', 'promemoriaInviati']);
 let dbp = null;
 
 function apri() {
@@ -52,15 +56,23 @@ export async function esporta() {
     contatti: await tutti('contatti'),
     posizioni: await tutti('posizioni'),
     correzioni: await tutti('correzioni'),
-    meta: await tutti('meta'),
+    meta: (await tutti('meta')).filter((r) => !SOLO_QUI.has(r.k)),
   };
 }
 
 export async function importa(dati) {
   if (dati?.app !== 'agente-folletto') throw new Error('Questo file non è un backup di Agente Folletto.');
-  for (const store of ['contatti', 'posizioni', 'correzioni', 'meta']) {
-    for (const r of dati[store] ?? []) await metti(store, r);
-  }
+  // tutto in un'operazione sola: o entra tutto o non cambia niente (mai un recupero a metà)
+  const archivi = ['contatti', 'posizioni', 'correzioni', 'meta'];
+  const dbx = await apri();
+  await new Promise((resolve, reject) => {
+    const tx = dbx.transaction(archivi, 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Backup non importato.'));
+    try {
+      for (const a of archivi) for (const r of dati[a] ?? []) if (a !== 'meta' || !SOLO_QUI.has(r.k)) tx.objectStore(a).put(r);
+    } catch (e) { tx.abort(); reject(e); }
+  });
 }
 
 export async function proteggiArchivio() {

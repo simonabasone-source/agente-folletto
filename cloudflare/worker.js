@@ -7,6 +7,9 @@
 // Cosa fa: ogni minuto (attività programmata "* * * * *") guarda se c'è un promemoria
 // arrivato all'ora e manda il segnale push cifrato al telefono.
 //
+// Dal 22/12 custodisce anche i backup dell'app: blocchi già cifrati dal telefono, che qui nessuno può aprire
+// (la chiave nasce dalla password di Dani e non arriva mai). Per ogni archivio si tengono gli ultimi 7 giorni.
+//
 // Configurazione su Cloudflare (dalla pagina del Worker):
 //   - Binding KV chiamato NOTIFICHE (un archivio KV qualsiasi, es. "folletto-notifiche")
 //   - Trigger Cron: * * * * *
@@ -21,10 +24,14 @@ const MAX_PROMEMORIA = 300;
 const RITARDO_MASSIMO_MS = 20 * 60 * 1000; // promemoria scaduto da più di 20 minuti: non si manda più
 const ANTICIPO_MS = 30 * 1000; // l'attività gira una volta al minuto: si manda chi scade nei prossimi 30 s
 
+// backup: con questi limiti lo spazio occupato resta sotto 1 GB (piano gratuito) anche nel caso peggiore
+const MAX_ARCHIVI = 6;
+const MAX_BYTE_BACKUP = 20 * 1024 * 1024;
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Archivio, X-Giorno',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -165,6 +172,58 @@ export function promemoriaPuliti(lista) {
     .map((p) => ({ codice: p.codice, tipo: p.tipo, quando: Math.round(p.quando) }));
 }
 
+// ------------------------------------------------------------ backup cifrati
+// Un posto per ogni giorno della settimana ("backup:<archivio>:0…6"): il lunedì nuovo prende il posto del lunedì vecchio.
+// Il nome dell'archivio è un codice segreto ricavato dalla password: chi non ha la password non lo può indovinare.
+const archivioValido = (a) => typeof a === 'string' && /^[0-9a-f]{64}$/.test(a);
+const chiaveBackup = (a, slot) => `backup:${a}:${slot}`;
+
+async function gestisciBackup(request, env, percorso) {
+  const kv = env.NOTIFICHE;
+  if (percorso === '/backup/salva') {
+    const archivio = request.headers.get('X-Archivio');
+    const giorno = request.headers.get('X-Giorno') ?? '';
+    const slot = /^\d{4}-\d{2}-\d{2}$/.test(giorno) ? new Date(`${giorno}T12:00:00Z`).getUTCDay() : NaN;
+    if (!archivioValido(archivio) || !Number.isInteger(slot)) return risposta({ errore: 'richiesta non valida' }, 400);
+    if (Number(request.headers.get('Content-Length') ?? 0) > MAX_BYTE_BACKUP) return risposta({ errore: 'backup troppo grande' }, 413);
+    const corpo = await request.arrayBuffer();
+    if (corpo.byteLength > MAX_BYTE_BACKUP) return risposta({ errore: 'backup troppo grande' }, 413);
+    // solo il formato dell'app ("FBK1"), mai dati in chiaro
+    if (corpo.byteLength < 32 || new TextDecoder().decode(corpo.slice(0, 4)) !== 'FBK1') return risposta({ errore: 'formato non valido' }, 400);
+    const archivi = (await kv.get('backup-indice', 'json')) ?? [];
+    if (!archivi.includes(archivio)) {
+      if (archivi.length >= MAX_ARCHIVI) return risposta({ errore: 'troppi archivi' }, 403);
+      await kv.put('backup-indice', JSON.stringify([...archivi, archivio]));
+    }
+    await kv.put(chiaveBackup(archivio, slot), corpo, { metadata: { giorno, quando: Date.now(), byte: corpo.byteLength } });
+    return risposta({ ok: true, byte: corpo.byteLength });
+  }
+
+  let dati;
+  try { dati = await request.json(); } catch { return risposta({ errore: 'dati non leggibili' }, 400); }
+  const archivio = dati?.archivio;
+  if (!archivioValido(archivio)) return risposta({ errore: 'richiesta non valida' }, 400);
+
+  if (percorso === '/backup/elenco') {
+    const { keys } = await kv.list({ prefix: `backup:${archivio}:` });
+    const backup = keys.map((k) => ({ slot: Number(k.name.split(':')[2]), ...k.metadata })).sort((a, b) => b.quando - a.quando);
+    return risposta({ backup });
+  }
+  if (percorso === '/backup/leggi') {
+    if (!Number.isInteger(dati.slot) || dati.slot < 0 || dati.slot > 6) return risposta({ errore: 'richiesta non valida' }, 400);
+    const corpo = await kv.get(chiaveBackup(archivio, dati.slot), 'arrayBuffer');
+    if (!corpo) return risposta({ errore: 'backup non trovato' }, 404);
+    return new Response(corpo, { headers: { ...CORS, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } });
+  }
+  if (percorso === '/backup/elimina') {
+    for (let slot = 0; slot < 7; slot++) await kv.delete(chiaveBackup(archivio, slot));
+    const archivi = (await kv.get('backup-indice', 'json')) ?? [];
+    if (archivi.includes(archivio)) await kv.put('backup-indice', JSON.stringify(archivi.filter((a) => a !== archivio)));
+    return risposta({ ok: true });
+  }
+  return risposta({ errore: 'non trovato' }, 404);
+}
+
 // ------------------------------------------------------------ richieste dall'app
 const risposta = (dati, stato = 200) => new Response(JSON.stringify(dati), {
   status: stato,
@@ -182,6 +241,8 @@ export async function gestisci(request, env, fai = fetch) {
     return risposta({ servizio: 'Agente Folletto - notifiche', ok: true });
   }
   if (request.method !== 'POST') return risposta({ errore: 'non trovato' }, 404);
+
+  if (url.pathname.startsWith('/backup/')) return gestisciBackup(request, env, url.pathname);
 
   let dati;
   try { dati = await request.json(); } catch { return risposta({ errore: 'dati non leggibili' }, 400); }
