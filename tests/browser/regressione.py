@@ -594,6 +594,7 @@ async def main():
         await prove_calendario(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
         await prove_backup(b, url, errori)
+        await prove_tema(b, url, errori)
         await b.close()
     srv.shutdown()
 
@@ -846,6 +847,86 @@ FINTO_PUSH = """(() => {
     PushManager.prototype.getSubscription = async function () { return localStorage.getItem('__iscritto') ? ab : null; };
   }
 })();"""
+
+
+# scritte visibili con contrasto sotto 4,5 (soglia di leggibilità WCAG AA) rispetto al fondo che hanno davvero dietro
+CONTRASTO = """() => {
+  const num = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const fondo = (e) => { for (; e; e = e.parentElement) { const c = num(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] > 0) return c; } return [255, 255, 255]; };
+  const male = [];
+  const radice = document.querySelector('dialog[open]') || [...document.querySelectorAll('#scheda, #pannello-notifiche')].find((e) => !e.hidden) || document.body;
+  for (const e of radice.querySelectorAll('*')) {
+    const scritto = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || (['INPUT', 'TEXTAREA'].includes(e.tagName) && e.value);
+    if (!scritto || !e.checkVisibility() || e.closest('[hidden]') || e.disabled) continue;
+    const a = lum(num(getComputedStyle(e).color)), b = lum(fondo(e));
+    const k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (k < 4.5) male.push(`${e.className || e.id || e.tagName} «${(e.textContent || e.value).trim().slice(0, 25)}» ${k.toFixed(1)}`);
+  }
+  return [...new Set(male)];
+}"""
+
+
+async def riempi_tema(pg):
+    """Una giornata con tutti i tipi di riga, per guardare i colori."""
+    for f in ['Adesso Codogno via Roma', 'Civico 2 Verdi assente', 'Civico 4 Neri non interessato', 'Civico 6 Rossi appuntamento domani alle 17',
+              'Civico 8 Gialli ripassare domani alle 18', 'Civico 10 condominio 6 campanelli', 'Lettieri assente', 'Moretti non interessato']:
+        await detta(pg, f)
+
+
+async def prove_tema(b, url, errori, cartella=None):
+    print('Tema chiaro / scuro (v1.15.0)')
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT', color_scheme='light')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = 'https://servizio.prova.invalid';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    tema = lambda: pg.evaluate('document.documentElement.dataset.tema')
+    verifica('appena installata segue il telefono: chiaro', await tema() == 'chiaro')
+    await pg.emulate_media(color_scheme='dark'); await pg.wait_for_timeout(200)
+    verifica('il telefono passa allo scuro → anche l\'app, da sola', await tema() == 'scuro')
+    await riempi_tema(pg)
+
+    async def foto(nome):
+        if cartella:
+            await pg.screenshot(path=f'{cartella}/{nome}.png')
+
+    async def leggibile(dove):
+        male = await pg.evaluate(CONTRASTO)
+        verifica(f'scuro, {dove}: tutte le scritte si leggono (contrasto almeno 4,5)', not male, male)
+
+    colori = await pg.evaluate("""['e-assente', 'e-ripassare', 'e-non_interessato', 'e-appuntamento', 'condominio'].map((c) => getComputedStyle(document.querySelector('#lista-oggi li.' + c)).backgroundColor)""")
+    verifica('scuro: i 5 tipi di riga hanno colori tutti diversi', len(set(colori)) == 5, colori)
+    await leggibile('Giro'); await foto('scuro-giro')
+    await pg.locator('#lista-oggi details.via').first.scroll_into_view_if_needed(); await foto('scuro-lista')
+    await riga(pg, 'Rossi'); await leggibile('scheda del contatto'); await foto('scuro-scheda')
+    await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
+    await pg.evaluate("document.querySelector('#toast').hidden = true")
+    await pg.evaluate("window.__folletto.apriEsitoDaId(window.__folletto.stato.contatti.find((c) => c.identificativo === 'Rossi').id)"); await pg.wait_for_timeout(200)
+    await leggibile('"Com\'è andata?"')
+    await pg.reload(); await pg.wait_for_selector('#testo')
+    await pg.click('#campanella'); await leggibile('notifiche'); await pg.click('#n-chiudi')
+    await pg.click('#nav button[data-vista="agenda"]'); await leggibile('Agenda'); await foto('scuro-agenda')
+    await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_selector('#m-backup-attiva'); await leggibile('Menu')
+    await pg.click('#m-backup-attiva'); await leggibile('finestra del backup'); await foto('scuro-backup'); await pg.click('#b-annulla')
+
+    await pg.click('#m-tema button[data-tema="chiaro"]')
+    verifica('scelto "Chiaro": resta chiaro anche col telefono scuro', await tema() == 'chiaro' and await pg.locator('#m-tema .scelto').inner_text() == 'Chiaro')
+    await pg.reload(); await pg.wait_for_selector('#testo')
+    verifica('la scelta resta dopo aver riaperto l\'app', await tema() == 'chiaro')
+    prima = await pg.evaluate("performance.getEntriesByType('resource').length > 0 && !!document.querySelector('head script[src=\"js/tema.js\"]:not([type]):not([defer]):not([async])')")
+    verifica('il tema si applica prima di disegnare la pagina (niente lampo bianco)', prima)
+    await pg.click('#nav button[data-vista="menu"]'); await pg.click('#m-tema button[data-tema="scuro"]')
+    await pg.emulate_media(color_scheme='light'); await pg.wait_for_timeout(200)
+    verifica('scelto "Scuro": resta scuro anche col telefono chiaro', await tema() == 'scuro')
+    await pg.click('#m-tema button[data-tema="auto"]')
+    verifica('"Automatico" torna a seguire il telefono', await tema() == 'chiaro')
+    await pg.click('#nav button[data-vista="giro"]')
+    chiari = await pg.evaluate("""['e-assente', 'e-ripassare', 'e-non_interessato', 'e-appuntamento'].map((c) => getComputedStyle(document.querySelector('#lista-oggi li.' + c)).backgroundColor)""")
+    verifica('chiaro: i colori scelti da Dani non sono cambiati', chiari == ['rgb(255, 255, 255)', 'rgb(219, 238, 252)', 'rgb(227, 230, 229)', 'rgb(225, 243, 236)'], chiari)
+    await foto('chiaro-giro')
+    await pg.locator('#lista-oggi details.via').first.scroll_into_view_if_needed(); await foto('chiaro-lista')
+    await ctx.close()
 
 
 async def prove_backup(b, url, errori):

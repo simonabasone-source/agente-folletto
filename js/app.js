@@ -15,7 +15,7 @@ import { daAggiornare, analizzaEsito, dataRichiamo, RISULTATI, RICHIAMO_BASE_MES
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.14.0 (Step 2)';
+const VERSIONE_APP = '1.15.0 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -224,7 +224,7 @@ async function disegnaBackupMenu() {
     const rosso = s.errore || backup.daAvvisare(s);
     const riga = `${s.riuscito ? `Ultimo backup: ${quandoTesto(s.riuscito)}.` : 'Nessun backup ancora fatto.'}${s.errore ? ` Ultimo tentativo non riuscito (${quandoTesto(s.errore.quando)}): riprovo da solo.` : ''}`;
     box.innerHTML = `<p class="nota"><b>✓ Backup automatico attivo</b></p>
-      <p class="nota" id="m-backup-stato"${rosso ? ' style="color:var(--rosso)"' : ''}>${esc(riga)}</p>
+      <p class="nota" id="m-backup-stato"${rosso ? ' style="color:var(--rosso-testo)"' : ''}>${esc(riga)}</p>
       <button class="menu-voce" id="m-backup-ora">Fai il backup adesso</button>
       <button class="menu-voce" id="m-backup-recupera">Recupera i dati da un backup</button>
       <button class="menu-voce" id="m-backup-attiva">Cambia la password del backup</button>`;
@@ -258,7 +258,7 @@ function finestraBackup(html, azione) {
     let errore;
     try { errore = await azione(d); } catch (err) { errore = 'stato' in err || err instanceof TypeError ? motivoErrore(err) : err.message; }
     if (errore === null) { d.close(); return; }
-    esito.style.color = errore ? 'var(--rosso)' : ''; esito.textContent = errore; ok.disabled = false;
+    esito.style.color = errore ? 'var(--rosso-testo)' : ''; esito.textContent = errore; ok.disabled = false;
   });
   d.showModal();
   return d;
@@ -309,7 +309,7 @@ function recuperaBackup() {
     if (!dati) {
       dati = await backup.scarica(chiavi, Number(new FormData(dlg.querySelector('form')).get('slot')));
       const qui = stato.contatti.length;
-      avanti(`<p>Nel backup ci sono <b>${dati.contatti.length} contatti</b>.</p>${qui ? `<p class="nota" style="color:var(--rosso)">Su questo telefono ce ne sono già ${qui}: quelli presenti anche nel backup tornano com'erano allora. Quelli nuovi restano.</p>` : ''}`, 'Recupera');
+      avanti(`<p>Nel backup ci sono <b>${dati.contatti.length} contatti</b>.</p>${qui ? `<p class="nota" style="color:var(--rosso-testo)">Su questo telefono ce ne sono già ${qui}: quelli presenti anche nel backup tornano com'erano allora. Quelli nuovi restano.</p>` : ''}`, 'Recupera');
       return '';
     }
     await db.importa(dati);
@@ -470,7 +470,7 @@ function aggiornaGiro() {
     <button><b>${s.ripassi}</b><span>Ripassi</span></button>
     <button><b>${s.nonInteressati}</b><span>Non int.</span></button>`;
   $('#dettaglio-num').innerHTML = stato.dettaglioNumeri
-    ? `<div class="dettaglio-num">Parlato con <b>${s.parlati}</b> · Assenti <b>${s.assenti}</b>${s.daConfermare ? ` · <span style="color:var(--rosso)">Da confermare <b>${s.daConfermare}</b></span>` : ''}</div>`
+    ? `<div class="dettaglio-num">Parlato con <b>${s.parlati}</b> · Assenti <b>${s.assenti}</b>${s.daConfermare ? ` · <span style="color:var(--rosso-testo)">Da confermare <b>${s.daConfermare}</b></span>` : ''}</div>`
     : '';
   const condominiOggi = stato.posizioni.filter((p) => p.giorno === giorno && p.sottotipo === 'condominio');
   const tuttiGruppi = raggruppaPerVia(stato.contatti.filter((c) => c.giorno === giorno), condominiOggi);
@@ -1062,12 +1062,12 @@ function htmlAgenda() {
   // Step 2: appuntamenti passati da 2 ore senza esito, finché Dani non li sistema (richiesta del 04/12)
   const agg = daAggiornare(stato.contatti);
   if (agg.length) {
-    h += `<h2 style="color:var(--rosso)" id="titolo-da-aggiornare">Da aggiornare (${agg.length})</h2><ul class="lista">${agg.map((c) => `<li class="e-appuntamento"><button data-aggiorna="${c.id}">
+    h += `<h2 style="color:var(--rosso-testo)" id="titolo-da-aggiornare">Da aggiornare (${agg.length})</h2><ul class="lista">${agg.map((c) => `<li class="e-appuntamento"><button data-aggiorna="${c.id}">
       <span class="ora">${esc(c.ora)}</span>
       <span><span class="nome">${soloCivico(c) ? esc(c.identificativo) : esc(c.identificativo || '?')}</span> <span class="badge b-appuntamento">Com'è andata?</span></span>
       <span class="sotto">${esc([dataBreve(c.data), indirizzo(c)].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`;
   }
-  if (sospesi.length) h += `<h2 style="color:var(--rosso)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
+  if (sospesi.length) h += `<h2 style="color:var(--rosso-testo)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
   h += htmlCalendario(riga);
   h += '<h2>Prossimi giorni</h2>';
   if (!gruppi.length) h += `<p class="vuoto">${scelto > g ? 'Nessun altro appuntamento in agenda.' : 'Nessun appuntamento in agenda.'}</p>`;
@@ -1095,6 +1095,9 @@ function htmlMenu() {
     ${push.configurato() ? '<h2>Notifiche sul telefono</h2><div id="m-notifiche"><p class="nota">…</p></div>' : ''}
     <h2>Posizione</h2>
     <button class="menu-voce" id="m-pos">Cambia paese / via / civico a mano</button>
+    <h2>Tema</h2>
+    <div class="temi" id="m-tema">${[['auto', 'Automatico'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(([t, nome]) => `<button type="button" data-tema="${t}" class="${window.temaApp.scelta === t ? 'scelto' : ''}">${nome}</button>`).join('')}</div>
+    <p class="nota">Automatico segue il telefono. Sotto il sole di solito si legge meglio il chiaro.</p>
     <h2>Backup</h2>
     ${backup.configurato() ? '<div id="m-backup"><p class="nota">…</p></div>' : ''}
     <button class="menu-voce" id="m-esporta">Esporta backup (file)</button>
@@ -1170,7 +1173,7 @@ async function disegnaNotificheMenu() {
     const invio = !u ? 'Promemoria non ancora mandati al servizio.'
       : u.ok ? `Ultimo invio al servizio: ${quando} · ${u.promemoria === 1 ? '1 promemoria' : `${u.promemoria} promemoria`}.`
         : `Ultimo invio non riuscito (${quando}): riprovo da solo appena c'è rete.`;
-    box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p><p class="nota" id="m-notifiche-invio"${u && !u.ok ? ' style="color:var(--rosso)"' : ''}>${esc(invio)}</p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;
+    box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p><p class="nota" id="m-notifiche-invio"${u && !u.ok ? ' style="color:var(--rosso-testo)"' : ''}>${esc(invio)}</p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;
   }
   else box.innerHTML = `<button class="menu-voce" id="m-notifiche-attiva" style="border:2px solid var(--verde, #2e7d32);font-weight:700">Attiva le notifiche</button>${spiega}`;
   $('#m-notifiche-attiva')?.addEventListener('click', async (e) => {
@@ -1197,6 +1200,12 @@ async function disegnaNotificheMenu() {
 function collegaMenu() {
   disegnaNotificheMenu();
   disegnaBackupMenu();
+  $('#m-tema').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tema]');
+    if (!b) return;
+    window.temaApp.scegli(b.dataset.tema);
+    document.querySelectorAll('#m-tema button').forEach((x) => x.classList.toggle('scelto', x === b));
+  });
   $('#m-segnala').addEventListener('click', inviaSegnalazioni);
   $('#m-errori')?.addEventListener('click', inviaErrori);
   $('#m-rimetti')?.addEventListener('click', async () => {

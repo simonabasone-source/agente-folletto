@@ -5,6 +5,10 @@
 
 export const NOVITA = [
   {
+    versione: '1.15.0',
+    righe: ['Tema scuro per la sera: Menu → Tema. Su "Automatico" segue il telefono; al sole prova "Chiaro".'],
+  },
+  {
     versione: '1.14.0',
     righe: [
       'Backup automatico: se perdi il telefono ritrovi clienti e appuntamenti su quello nuovo. Menu → Attiva il backup automatico.',
