@@ -22,6 +22,10 @@ export const RISULTATI = {
 // 6 mesi: scelta di Dani (21/12), "oppure variabile in base al dialogo con il cliente" → si cambia con un tocco nella scheda.
 export const RICHIAMO_BASE_MESI = 6;
 
+// Esiti che possono avere un "quando richiamare" (Dani 22/12: anche Altro e Dimostrativo/offerta, perché spesso
+// in quel momento non andavano bene il prezzo o le condizioni). Solo per "Non era il momento" il richiamo è automatico.
+export const CON_RICHIAMO = ['non_momento', 'dimostrativo', 'altro'];
+
 const istante = (data, ora) => {
   const [y, m, g] = data.split('-').map(Number);
   const [h, mi] = ora.split(':').map(Number);
@@ -83,6 +87,6 @@ export function analizzaEsito(testo, adesso = new Date()) {
   else if (ha(/\b(non (?:era|è|e) il momento|non adesso|ci (?:pensa|pensano|vuole pensare|deve pensare)|ci pensiamo|più avanti|piu avanti|richiamar[ei]|risentir[ci]|ricontattar[ei]|(?:tra|fra) \S+ (?:giorn|settiman|mes|ann)\w*)\b/)) risultato = 'non_momento';
   else if (ha(/\b(nessun interesse|zero interesse|non interessat[oia]|non (?:gli|le|ci) interessa|non interessa|niente da fare|no grazie)\b/)) risultato = 'nessun_interesse';
   let richiamo = null;
-  if (risultato === 'non_momento') richiamo = dataRichiamo(t, adesso);
+  if (CON_RICHIAMO.includes(risultato)) richiamo = dataRichiamo(t, adesso);
   return { risultato, spostato, richiamo };
 }
