@@ -15,7 +15,7 @@ import { daAggiornare, analizzaEsito, dataRichiamo, RISULTATI, RICHIAMO_BASE_MES
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.15.0 (Step 2) - COPIA DI PROVA';
+const VERSIONE_APP = '1.15.1 (Step 2) - COPIA DI PROVA';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -1294,7 +1294,10 @@ function modificaCondominio(id) {
     <form method="dialog">
       <p class="via-nome" style="margin:0 4px 8px">Condominio civico ${esc(p.civico ?? '?')}</p>
       <p class="nota">${esc([p.via, p.comune].filter(Boolean).join(', ') || 'Via non detta')} · ${testoRiepilogoCondominio(riepilogoCondominio(p, stato.contatti))}</p>
-      <label class="campo"><span>Campanelli suonati davvero</span><input name="campanelli" inputmode="numeric" value="${esc(p.campanelli ?? '')}"></label>
+      <div class="nome-civico">
+        <label class="campo"><span>Campanelli suonati davvero</span><input name="campanelli" inputmode="numeric" autofocus value="${esc(p.campanelli ?? '')}"></label>
+        <label class="campo"><span>Civico</span><input name="civico" autocomplete="off" value="${esc(p.civico ?? '')}"></label>
+      </div>
       <div style="display:flex;gap:8px;margin-top:8px">
         <button value="salva" class="conferma" style="flex:2">Salva</button>
         <button value="annulla" class="secondario" style="flex:1">Chiudi</button>
@@ -1311,11 +1314,24 @@ function modificaCondominio(id) {
   });
   d.addEventListener('close', async () => {
     if (d.returnValue === 'salva') {
-      const n = parseInt(new FormData(d.querySelector('form')).get('campanelli'), 10);
-      if (Number.isFinite(n) && n >= 0) {
-        p.campanelli = n;
-        await db.metti('posizioni', p);
-        if (stato.ctx.condominio?.id === id) { stato.ctx.condominio = { ...stato.ctx.condominio, campanelli: n }; await db.scriviMeta('ctx', stato.ctx); }
+      const f = new FormData(d.querySelector('form'));
+      const n = parseInt(f.get('campanelli'), 10);
+      if (Number.isFinite(n) && n >= 0) p.campanelli = n;
+      const vecchio = p.civico ?? null;
+      // vuoto = nessun cambiamento (un condominio senza civico non si ritrova più)
+      const civico = String(f.get('civico') ?? '').replace(/\s+/g, '').toUpperCase() || vecchio;
+      p.civico = civico;
+      await db.metti('posizioni', p);
+      if (civico !== vecchio) {
+        // i cognomi dettati lì restano nel condominio e prendono il civico giusto (Dani 22/12)
+        for (const c of stato.contatti.filter((x) => x.condominioId === id && (x.civico ?? null) === vecchio)) {
+          Object.assign(c, correggiCivico(c, civico, civico));
+          await db.metti('contatti', c);
+        }
+      }
+      if (stato.ctx.condominio?.id === id) {
+        stato.ctx = { ...stato.ctx, civico, condominio: { ...stato.ctx.condominio, civico, campanelli: p.campanelli } };
+        await db.scriviMeta('ctx', stato.ctx);
       }
     }
     d.remove();

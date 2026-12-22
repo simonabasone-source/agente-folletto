@@ -1,6 +1,6 @@
 // Service worker: tiene l'app disponibile anche senza internet.
 // Cambia VERSIONE a ogni rilascio, così il telefono scarica i file nuovi.
-const VERSIONE = 'folletto-prova-v1.15.0';
+const VERSIONE = 'folletto-prova-v1.15.1';
 importScripts('./js/testo-notifica.js');
 const FILE = [
   './',
