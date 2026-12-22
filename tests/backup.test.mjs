@@ -1,6 +1,7 @@
 // Backup automatico cifrato (22/12): password, cifratura e servizio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { normalizza, problemaPassword, proponiPassword, ricavaChiavi, chiudi, apri, daAvvisare, VECCHIO_MS } from '../js/backup.js';
 import { gestisci, promemoriaPuliti } from '../cloudflare/worker.js';
 import { kvFinto } from './aiuti/kv-finto.mjs';
@@ -90,4 +91,16 @@ test('avviso "backup fermo": solo dopo 3 giorni, anche se il primo non è mai ri
   assert.equal(daAvvisare({ attivato: ora - 1000, riuscito: null }, ora), false);
   assert.equal(daAvvisare({ attivato: ora - VECCHIO_MS - 1, riuscito: null }, ora), true);
   assert.equal(daAvvisare({ attivato: 0, riuscito: ora - VECCHIO_MS + 1000 }, ora), false);
+});
+
+// Il telefono simulato non controlla questi permessi (Playwright risponde da solo), Chrome vero sì:
+// se ne manca uno il backup non parte solo sul telefono di Dani.
+test('servizio: Chrome ha il permesso di mandare le intestazioni che l\'app usa', async () => {
+  const r = await gestisci(new Request('https://x/backup/salva', { method: 'OPTIONS' }), { NOTIFICHE: kvFinto() });
+  const ammesse = r.headers.get('Access-Control-Allow-Headers').toLowerCase().split(/,\s*/);
+  const sorgente = readFileSync(new URL('../js/backup.js', import.meta.url), 'utf-8');
+  const usate = new Set(['content-type', ...[...sorgente.matchAll(/'(X-[A-Za-z]+)'/g)].map((m) => m[1].toLowerCase())]);
+  assert.equal(usate.size, 3);
+  for (const h of usate) assert.ok(ammesse.includes(h), h);
+  assert.equal(r.headers.get('Access-Control-Allow-Origin'), '*');
 });
