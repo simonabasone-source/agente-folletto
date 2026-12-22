@@ -142,3 +142,12 @@ test('notifica richiamo: "Da richiamare oggi: Rossi" con telefono e motivo', () 
   assert.equal(t.titolo, 'Da richiamare oggi: Rossi');
   assert.equal(t.corpo, '333 1234567 · Via Po 12, Stradella · ci vuole pensare col marito');
 });
+
+test('22/12: la notifica "Com\'è andata?" resta 2 ore dopo (all\'ora dell\'appuntamento Dani è dal cliente)', () => {
+  const l = promemoriaDaProgrammare([app('a', '2026-12-21', '15:00')], 0, lun(10)).filter((p) => p.tipo === 'esito');
+  assert.deepEqual(l.map((p) => p.quando), [lun(17).getTime()]);
+});
+
+test('22/12: esito segnato prima dell\'ora (es. disdetto al telefono) → non suona più niente per quell\'appuntamento', () => {
+  assert.deepEqual(promemoriaDaProgrammare([app('a', '2026-12-21', '15:00', { esitoApp: { risultato: 'non_fatto' } })], 0, lun(10)), []);
+});

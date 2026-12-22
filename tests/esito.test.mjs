@@ -1,7 +1,7 @@
 // Step 2 — "Com'è andata?" dopo un appuntamento (js/esito.js). Frasi di esempio dalle risposte di Dani del 21/12.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analizzaEsito, dataRichiamo, daAggiornare, quandoChiedere, mesiDopo, RISULTATI, RICHIAMO_BASE_MESI, CON_RICHIAMO } from '../js/esito.js';
+import { rifissato, analizzaEsito, dataRichiamo, daAggiornare, quandoChiedere, mesiDopo, RISULTATI, RICHIAMO_BASE_MESI, CON_RICHIAMO } from '../js/esito.js';
 
 const lun = (h, m = 0) => new Date(2026, 11, 21, h, m);
 const app = (id, data, ora, extra = {}) => ({ id, esito: 'appuntamento', data, ora, confermato: true, identificativo: id, ...extra });
@@ -55,13 +55,14 @@ test('"Com\'è andata?" 2 ore dopo l\'appuntamento, solo se manca l\'esito', () 
   assert.equal(quandoChiedere({ id: 'r', esito: 'ripassare', data: '2026-12-21', ora: '15:00' }), null, 'i ripassi non sono appuntamenti');
 });
 
-test('"Da aggiornare": appuntamenti passati da 2 ore, senza esito, dal più vecchio', () => {
+test('"Da aggiornare": subito dall\'ora dell\'appuntamento (Dani 22/12, prima 2 ore dopo), senza esito, dal più vecchio', () => {
   const contatti = [
     app('oggi15', '2026-12-21', '15:00'), app('ieri10', '2026-12-20', '10:00'),
     app('tra-poco', '2026-12-21', '16:30'), app('fatto', '2026-12-20', '9:00', { esitoApp: { risultato: 'venduto' } }),
     app('sospeso', '2026-12-20', '9:00', { confermato: false }),
   ];
-  assert.deepEqual(daAggiornare(contatti, lun(17, 30)).map((c) => c.id), ['ieri10', 'oggi15']);
+  assert.deepEqual(daAggiornare(contatti, lun(17, 30)).map((c) => c.id), ['ieri10', 'oggi15', 'tra-poco']);
+  assert.deepEqual(daAggiornare(contatti, lun(16, 29)).map((c) => c.id), ['ieri10', 'oggi15'], 'prima dell\'ora no');
   assert.ok(RISULTATI.non_momento);
 });
 
@@ -79,4 +80,16 @@ test('Dani 22/12: "quando richiamare" anche per Altro e Dimostrativo/offerta', (
   assert.equal(d.risultato, 'dimostrativo');
   assert.equal(d.richiamo, '2027-02-21');
   assert.equal(analizzaEsito('offerta, prezzo troppo alto', lun(17)).richiamo, null, 'senza periodo: nessun richiamo automatico');
+});
+
+test('appuntamento con esito rifissato più avanti: l\'app lo richiede di nuovo, l\'esito di prima resta nello storico', () => {
+  const v = app('a', '2026-12-21', '15:00', { esitoApp: { risultato: 'non_momento' }, richiamo: { data: '2027-06-21', dopoDimostrazione: true } });
+  const n = rifissato(v, { ...v, data: '2026-12-23', ora: '18:00' }, lun(17));
+  assert.equal(n.esitoApp, null);
+  assert.equal(n.richiamo, null);
+  assert.deepEqual(n.esitiPrecedenti, [{ risultato: 'non_momento', data: '2026-12-21', ora: '15:00' }]);
+  assert.ok(quandoChiedere(n) != null);
+  // corretta solo l'ora di una dimostrazione già fatta: l'esito resta
+  assert.equal(rifissato(v, { ...v, ora: '14:00' }, lun(17)).esitoApp.risultato, 'non_momento');
+  assert.equal(rifissato(v, { ...v, note: 'x' }, lun(10)).esitoApp.risultato, 'non_momento');
 });

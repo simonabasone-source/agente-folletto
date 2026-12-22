@@ -609,3 +609,17 @@ test('«Di Michele boffi ciao»: un saluto all\'inizio o in fondo non è parte d
   // un saluto da solo non crea nessun contatto
   assert.equal(analizza('Ciao', o).items.length, 0);
 });
+
+test('Dani 22/12: "dimostrazione al volo" = appuntamento di adesso; quello che dice dopo è com\'è andata', () => {
+  const c = uno('Civico 12 Rossi dimostrazione al volo');
+  assert.deepEqual([c.identificativo, c.civico, c.esito, c.data, c.ora, c.daFissare, c.alVolo, c.testoEsito, c.daConfermare],
+    ['Rossi', '12', 'appuntamento', '2026-11-26', '10:09', false, true, '', false]);
+  // "non interessato", "domani", "tra 3 mesi" dopo "al volo" non cambiano l'esito del citofono né il giorno
+  const d = uno('Lettieri 14 dimostrazione al volo non interessato, ha un Dyson, ripassare domani alle 18');
+  assert.deepEqual([d.identificativo, d.civico, d.esito, d.data, d.ora], ['Lettieri', '14', 'appuntamento', '2026-11-26', '10:09']);
+  assert.match(d.testoEsito, /^non interessato.*Dyson.*domani alle 18$/);
+  assert.equal(uno('Civico 3 dimostrazione al volo venduto').identificativo, 'Civico 3');
+  // una dimostrazione fissata resta un appuntamento normale
+  const f = uno('Rossi appuntamento domani alle 15 per dimostrazione');
+  assert.deepEqual([f.data, f.ora, f.alVolo], ['2026-11-27', '15:00', undefined]);
+});
