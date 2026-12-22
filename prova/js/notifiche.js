@@ -5,14 +5,19 @@
 
 export const NOVITA = [
   {
+    versione: '1.15.1',
+    righe: ['Se sbagli il civico di un condominio, tocca la sua riga e correggilo: i cognomi dettati lì lo seguono da soli.'],
+  },
+  {
     versione: '1.15.0',
     righe: ['Tema scuro per la sera: Menu → Tema. Su "Automatico" segue il telefono; al sole prova "Chiaro".'],
   },
   {
     versione: '1.14.0',
     righe: [
-      'Backup automatico: se perdi il telefono ritrovi clienti e appuntamenti su quello nuovo. Menu → Attiva il backup automatico.',
-      'Ti propone una password: scrivila su carta e tienila a casa. Senza quella i dati non li apre nessuno.',
+      'Backup automatico: se perdi o rompi il telefono, ritrovi clienti e appuntamenti su quello nuovo. Fallo con calma a fine giro: Menu → "Attiva il backup automatico".',
+      'L\'app ti propone una password: 5 parole e un numero. Scrivila tutta su un foglio, metti la spunta e tocca Continua.',
+      'Il foglio tienilo a casa, non insieme al telefono: senza quella password i dati non li recupera nessuno, nemmeno Simona.',
     ],
   },
   {
