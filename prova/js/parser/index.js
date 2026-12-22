@@ -246,7 +246,13 @@ function trovaIdentificativo(testo, idxEsito) {
   return fine;
 }
 
+// "Civico 12 Rossi dimostrazione al volo, venduto" (Dani 22/12): il cliente lo fa entrare subito.
+// Vale come appuntamento di adesso; quello che dice dopo è com'è andata, non l'esito del citofono.
+const RE_AL_VOLO = R('\\b(?:(?:ho\\s+)?fatt[oa]\\s+)?(?:(?:una|la)\\s+)?(?:dimostrazion[ei]|demo)\\s+al\\s+volo\\b');
+
 function trovaEsito(t) {
+  const volo = t.match(RE_AL_VOLO);
+  if (volo) return { esito: 'appuntamento', match: volo, alVolo: true };
   const cands = [
     ['non_interessato', t.match(RE_NON_INT)],
     ['appuntamento', t.match(RE_APP)],
@@ -278,7 +284,7 @@ function rimuoviSpans(testo, spans) {
 
 function parseContatto(testoIntero, idPrefisso, ctx, now) {
   // idPrefisso: { identificativo, lunghezza } se la frase inizia con "civico N" / "interno N"
-  const { esito, match } = trovaEsito(testoIntero);
+  const { esito, match, alVolo } = trovaEsito(testoIntero);
   let identificativo; let inizioBody;
   const avvisi = [];
   if (idPrefisso) {
@@ -306,6 +312,12 @@ function parseContatto(testoIntero, idPrefisso, ctx, now) {
     note: '',
     avvisi,
   };
+
+  if (alVolo) {
+    Object.assign(c, { alVolo: true, data: isoDate(now), ora: isoTime(now), oraTipo: 'esatta', testoEsito: rimuoviSpans(body, spans) });
+    c.daConfermare = avvisi.length > 0;
+    return c;
+  }
 
   if ((esito === 'appuntamento' || esito === 'ripassare') && RE_DA_FISSARE.test(body)) {
     // "appuntamento lunedì da fissare": niente data inventata; il giorno detto resta nelle note

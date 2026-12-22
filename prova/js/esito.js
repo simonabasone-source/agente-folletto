@@ -1,6 +1,7 @@
 // Step 2, primo pezzo: "Com'è andata?" dopo un appuntamento (risposte di Dani del 21/12). Funzioni pure.
 //
-// - 2 ore dopo l'ora dell'appuntamento l'app chiede com'è andata (dimostrazione + trattativa ≈ 1 ora e mezza);
+// - dall'ora dell'appuntamento l'app lo mostra subito in "da aggiornare" (Dani 22/12: "digli di chiedermelo subito");
+// - la notifica che suona resta 2 ore dopo, e solo se l'esito manca ancora: all'ora dell'appuntamento Dani è dal cliente;
 // - gli appuntamenti passati senza esito restano in "Da aggiornare" finché Dani non li sistema;
 // - Dani detta l'esito appena esce dalla casa del cliente: qui si capisce quale esito e fra quanto richiamare.
 
@@ -39,12 +40,27 @@ export function quandoChiedere(c, ore = ORE_DOPO) {
   return istante(c.data, c.ora) + ore * 3600 * 1000;
 }
 
-// Appuntamenti passati (da almeno 2 ore) senza esito, dal più vecchio
+// Appuntamenti già cominciati e senza esito, dal più vecchio
 export function daAggiornare(contatti, adesso = new Date()) {
   const t = adesso.getTime();
   return contatti
-    .filter((c) => c.confermato !== false && quandoChiedere(c) != null && quandoChiedere(c) <= t)
-    .sort((a, b) => quandoChiedere(a) - quandoChiedere(b));
+    .filter((c) => c.confermato !== false && quandoChiedere(c, 0) != null && quandoChiedere(c, 0) <= t)
+    .sort((a, b) => quandoChiedere(a, 0) - quandoChiedere(b, 0));
+}
+
+// Appuntamento con l'esito già segnato ("Non fatto", "Non era il momento"…) che viene rifissato più avanti:
+// è un appuntamento nuovo, quindi l'app deve riavvisare e richiedere com'è andata. L'esito di prima resta nello storico.
+export function rifissato(prima, dopo, adesso = new Date()) {
+  if (!dopo.esitoApp || dopo.esito !== 'appuntamento') return dopo;
+  if (prima.data === dopo.data && prima.ora === dopo.ora) return dopo;
+  const quando = quandoChiedere({ ...dopo, esitoApp: null }, 0);
+  if (quando == null || quando <= adesso.getTime()) return dopo; // corregge solo la data di una cosa già successa
+  return {
+    ...dopo,
+    esitiPrecedenti: [...(dopo.esitiPrecedenti ?? []), { ...dopo.esitoApp, data: prima.data, ora: prima.ora }],
+    esitoApp: null,
+    richiamo: dopo.richiamo?.dopoDimostrazione ? null : dopo.richiamo,
+  };
 }
 
 const NUMERI = { un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, quindici: 15, venti: 20 };
