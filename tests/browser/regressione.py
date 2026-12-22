@@ -721,6 +721,30 @@ async def prove_esito(b, url, errori):
     verifica('e anche nella scheda del cliente', 'non interessata al lavapavimenti' in await pg.text_content('#scheda'))
     await pg.click('#s-dopo'); await pg.wait_for_timeout(200)
 
+    # Dani 22/12: "quando richiamare" anche per Altro e Dimostrativo/offerta (non automatico: lo sceglie lui)
+    await pg.click('#nav button[data-vista="agenda"]'); await pg.wait_for_timeout(200)
+    await pg.click('button[data-aggiorna]:has-text("Verdi")'); await pg.wait_for_timeout(200)
+    await pg.click('#scheda .esiti-app button[data-risultato="altro"]'); await pg.wait_for_timeout(100)
+    verifica('"Altro": compare "Quando richiamare", con "Nessun richiamo" già scelto', await pg.locator('#e-mesi button.scelto:has-text("Nessun richiamo")').count() == 1)
+    await pg.fill('#e-testo', 'prezzo troppo alto per adesso, richiamare tra 2 mesi'); await pg.wait_for_timeout(150)
+    atteso2 = await pg.evaluate("""(() => { const a = new Date(); const d = new Date(a.getFullYear(), a.getMonth() + 2, 1);
+      d.setDate(Math.min(a.getDate(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()""")
+    verifica('"Altro" + "richiamare tra 2 mesi" → giorno del richiamo tra 2 mesi, tasto Altro resta', await pg.input_value('#e-richiamo') == atteso2
+             and await pg.evaluate("document.querySelector('#scheda .esiti-app button.scelto')?.dataset.risultato") == 'altro', await pg.input_value('#e-richiamo'))
+    await pg.click('#scheda .esiti-app button[data-risultato="dimostrativo"]'); await pg.wait_for_timeout(100)
+    await pg.click('#e-mesi button[data-mesi="0"]'); await pg.wait_for_timeout(100)
+    verifica('"Nessun richiamo" toglie la data', await pg.input_value('#e-richiamo') == '')
+    await pg.click('#e-mesi button[data-mesi="3"]'); await pg.wait_for_timeout(100)
+    await pg.click('#e-salva'); await pg.wait_for_timeout(250)
+    toast = await pg.inner_text('#toast')
+    verifica('Dimostrativo/offerta + "Tra 3 mesi" → salvato con il richiamo', 'Verdi' in toast and 'richiamare' in toast, toast)
+    await pg.evaluate("document.querySelector('#toast').hidden = true")
+    rv = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Verdi').richiamo")
+    verifica('il richiamo di Verdi è nei dati (Agenda e notifica delle 9)', rv and rv.get('dopoDimostrazione') is True, rv)
+    await pg.evaluate("""(() => { const c = window.__folletto.stato.contatti.find((x) => x.identificativo === 'Verdi'); delete c.esitoApp; c.richiamo = null; })()""")
+    await pg.click('#nav button[data-vista="giro"]'); await pg.wait_for_timeout(150)
+
     # dalla notifica: l'app si apre direttamente sulla scheda dell'esito (indirizzo ?esito=<id>)
     id_verdi = await pg.evaluate("window.__folletto.stato.contatti.find((c) => c.identificativo === 'Verdi').id")
     await pg.goto(url + '?esito=' + id_verdi); await pg.wait_for_selector('#testo')

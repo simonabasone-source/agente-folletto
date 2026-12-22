@@ -1,7 +1,7 @@
 // Step 2 — "Com'è andata?" dopo un appuntamento (js/esito.js). Frasi di esempio dalle risposte di Dani del 21/12.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analizzaEsito, dataRichiamo, daAggiornare, quandoChiedere, mesiDopo, RISULTATI, RICHIAMO_BASE_MESI } from '../js/esito.js';
+import { analizzaEsito, dataRichiamo, daAggiornare, quandoChiedere, mesiDopo, RISULTATI, RICHIAMO_BASE_MESI, CON_RICHIAMO } from '../js/esito.js';
 
 const lun = (h, m = 0) => new Date(2026, 11, 21, h, m);
 const app = (id, data, ora, extra = {}) => ({ id, esito: 'appuntamento', data, ora, confermato: true, identificativo: id, ...extra });
@@ -71,4 +71,12 @@ test('"non era il momento" senza dire quando → richiamo di base tra 6 mesi (sc
 
 test('c\'è anche il tasto "Altro" (Simona 21/12)', () => {
   assert.equal(RISULTATI.altro, 'Altro');
+});
+
+test('Dani 22/12: "quando richiamare" anche per Altro e Dimostrativo/offerta', () => {
+  assert.deepEqual(CON_RICHIAMO, ['non_momento', 'dimostrativo', 'altro']);
+  const d = analizzaEsito('aspetta un\'offerta migliore, richiamare tra 2 mesi', lun(17));
+  assert.equal(d.risultato, 'dimostrativo');
+  assert.equal(d.richiamo, '2027-02-21');
+  assert.equal(analizzaEsito('offerta, prezzo troppo alto', lun(17)).richiamo, null, 'senza periodo: nessun richiamo automatico');
 });
