@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.13.3',
+    righe: [
+      'Anche con "Altro" e "Dimostrativo / offerta" puoi scegliere quando richiamare: tra 1, 3, 6 mesi o un giorno preciso.',
+      'Se nei dettagli dici "richiamare tra 2 mesi", la data si mette da sola.',
+    ],
+  },
+  {
     versione: '1.13.2',
     righe: [
       'In Agenda c\'è il calendario: ogni giorno mostra appuntamenti, ripassi, richiami (☎) e vendite (€).',

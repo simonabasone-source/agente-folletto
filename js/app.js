@@ -10,11 +10,11 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { promemoriaDaProgrammare, ANTICIPO_MINUTI, ORA_FRASI } from './promemoria.js';
 import * as push from './push.js';
-import { daAggiornare, analizzaEsito, RISULTATI, RICHIAMO_BASE_MESI, mesiDopo } from './esito.js';
+import { daAggiornare, analizzaEsito, dataRichiamo, RISULTATI, RICHIAMO_BASE_MESI, CON_RICHIAMO, mesiDopo } from './esito.js';
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.13.2 (Step 2)';
+const VERSIONE_APP = '1.13.3 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -733,7 +733,7 @@ function apriEsitoDaId(id) {
 
 function apriEsito(c) {
   if (!$('#scheda').hidden && !esitoAperto) return; // c'è già una scheda di conferma aperta: non la si chiude
-  esitoAperto = { id: c.id, aMano: !!c.esitoApp, risultato: c.esitoApp?.risultato ?? null, richiamo: c.esitoApp?.risultato === 'non_momento' ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
+  esitoAperto = { id: c.id, aMano: !!c.esitoApp, risultato: c.esitoApp?.risultato ?? null, richiamo: CON_RICHIAMO.includes(c.esitoApp?.risultato) ? c.richiamo?.data ?? null : null, testo: c.esitoApp?.testo ?? '' };
   $('#scheda').hidden = false;
   disegnaEsito();
   $('#scheda').scrollTo(0, 0);
@@ -759,9 +759,9 @@ function disegnaEsito() {
         <button type="button" data-risultato="spostato">Spostato</button>
       </div>
       <label class="campo"><span>Dettagli (detta quello che vuoi ricordare)</span><textarea id="e-testo" rows="3" placeholder="«Ci vuole pensare col marito, ha un VK150» · «Richiamare tra 3 mesi»…">${esc(e.testo)}</textarea></label>
-      ${e.risultato === 'non_momento' ? `
+      ${CON_RICHIAMO.includes(e.risultato) ? `
         <div class="campo"><span>Quando richiamare</span>
-          <div class="filtri" id="e-mesi">${mesi.map((m) => `<button type="button" data-mesi="${m}" class="${e.richiamo === mesiDopo(new Date(), m) ? 'scelto' : ''}">Tra ${m} ${m === 1 ? 'mese' : 'mesi'}</button>`).join('')}</div>
+          <div class="filtri" id="e-mesi">${mesi.map((m) => `<button type="button" data-mesi="${m}" class="${e.richiamo === mesiDopo(new Date(), m) ? 'scelto' : ''}">Tra ${m} ${m === 1 ? 'mese' : 'mesi'}</button>`).join('')}${e.risultato !== 'non_momento' ? `<button type="button" data-mesi="0" class="${e.richiamo ? '' : 'scelto'}">Nessun richiamo</button>` : ''}</div>
           <label class="campo"><span>Giorno del richiamo</span><input type="date" id="e-richiamo" value="${esc(e.richiamo ?? '')}"></label>
         </div>` : ''}
       ${e.risultato === 'venduto' ? '<p class="nota">I dettagli della vendita (prezzo, rate, consegna) arrivano con il prossimo aggiornamento: intanto dettali qui sopra, restano salvati.</p>' : ''}
@@ -778,7 +778,8 @@ function disegnaEsito() {
     const prima = e.risultato;
     // prima il tasto, poi i dettagli (Simona 21/12): se Dani ha toccato un tasto, quello che detta va solo nei dettagli
     if (a.risultato && !e.aMano) e.risultato = a.risultato;
-    if (e.risultato === 'non_momento' && a.richiamo) e.richiamo = a.richiamo;
+    const tra = dataRichiamo(e.testo); // "richiamare tra 2 mesi" vale anche per Altro e Dimostrativo/offerta
+    if (CON_RICHIAMO.includes(e.risultato) && tra) e.richiamo = tra;
     if (e.risultato !== prima || a.richiamo) { disegnaEsito(); const t = $('#e-testo'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   });
   document.querySelectorAll('#scheda .esiti-app button').forEach((b) => b.addEventListener('click', () => {
@@ -788,7 +789,11 @@ function disegnaEsito() {
     if (e.risultato === 'non_momento' && !e.richiamo) e.richiamo = mesiDopo(new Date(), RICHIAMO_BASE_MESI);
     disegnaEsito();
   }));
-  document.querySelectorAll('#e-mesi button').forEach((b) => b.addEventListener('click', () => { e.richiamo = mesiDopo(new Date(), Number(b.dataset.mesi)); disegnaEsito(); }));
+  document.querySelectorAll('#e-mesi button').forEach((b) => b.addEventListener('click', () => {
+    const m = Number(b.dataset.mesi);
+    e.richiamo = m ? mesiDopo(new Date(), m) : null; // 0 = nessun richiamo
+    disegnaEsito();
+  }));
   $('#e-richiamo')?.addEventListener('change', (ev) => { e.richiamo = ev.target.value || null; });
   $('#e-dopo').addEventListener('click', () => { chiudiEsito(); render(); });
   $('#e-salva').addEventListener('click', () => salvaEsito(c));
@@ -808,13 +813,13 @@ async function salvaEsito(c) {
   if (e.risultato === 'non_momento' && !e.richiamo) e.richiamo = mesiDopo(new Date(), RICHIAMO_BASE_MESI);
   const prima = structuredClone(c);
   c.esitoApp = { risultato: e.risultato, motivo: e.testo.trim() || null, testo: e.testo.trim() || null, quando: new Date().toISOString() };
-  if (e.risultato === 'non_momento') c.richiamo = { data: e.richiamo, dopoDimostrazione: true };
+  if (CON_RICHIAMO.includes(e.risultato) && e.richiamo) c.richiamo = { data: e.richiamo, dopoDimostrazione: true };
   else if (c.richiamo?.dopoDimostrazione) c.richiamo = null;
   await db.metti('contatti', c);
   chiudiEsito();
   render();
   const nome = soloCivico(c) ? c.identificativo : c.identificativo;
-  toast(`Salvato: ${nome} — ${RISULTATI[e.risultato].toLowerCase()}${e.risultato === 'non_momento' ? `, richiamare ${dataBreve(c.richiamo.data)}` : ''}`, async () => {
+  toast(`Salvato: ${nome} — ${RISULTATI[e.risultato].toLowerCase()}${c.richiamo?.dopoDimostrazione ? `, richiamare ${dataBreve(c.richiamo.data)}` : ''}`, async () => {
     Object.keys(c).forEach((k) => delete c[k]);
     Object.assign(c, prima);
     await db.metti('contatti', c);
