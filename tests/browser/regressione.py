@@ -594,6 +594,7 @@ async def main():
         await prove_calendario(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
         await prove_backup(b, url, errori)
+        await prove_civico_condominio(b, url, errori)
         await prove_tema(b, url, errori)
         await b.close()
     srv.shutdown()
@@ -926,6 +927,55 @@ async def prove_tema(b, url, errori, cartella=None):
     verifica('chiaro: i colori scelti da Dani non sono cambiati', chiari == ['rgb(255, 255, 255)', 'rgb(219, 238, 252)', 'rgb(227, 230, 229)', 'rgb(225, 243, 236)'], chiari)
     await foto('chiaro-giro')
     await pg.locator('#lista-oggi details.via').first.scroll_into_view_if_needed(); await foto('chiaro-lista')
+    await ctx.close()
+
+
+async def prove_civico_condominio(b, url, errori):
+    print('Civico del condominio correggibile (Dani 22/12)')
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = '';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+
+    async def apri():
+        riga = pg.locator('#lista-oggi button[data-condo]').first
+        if not await riga.is_visible():
+            await pg.locator('#lista-oggi details.via', has=riga).locator('summary').click()
+        await riga.click(); await pg.wait_for_selector('.dialog-condo')
+
+    async def salva(**campi):
+        await apri()
+        for k, v in campi.items():
+            await pg.fill(f'.dialog-condo input[name="{k}"]', v)
+        await pg.click('.dialog-condo button[value="salva"]'); await pg.wait_for_timeout(300)
+
+    contatti = lambda: pg.evaluate("window.__folletto.stato.contatti.map((c) => [c.identificativo, c.civico, !!c.condominioId]).sort()")
+    await detta(pg, 'Adesso Codogno viale San Biagio')
+    await detta(pg, 'Civico 9 Fuori assente')
+    await detta(pg, 'Civico 1 condominio')  # il caso di Dani: condominio senza campanelli, civico sbagliato
+    await apri()
+    verifica('la finestra mostra il civico del condominio', await pg.input_value('.dialog-condo input[name="civico"]') == '1')
+    verifica('si parte dai campanelli, come prima', await pg.evaluate("document.activeElement.name") == 'campanelli')
+    await pg.click('.dialog-condo button[value="annulla"]'); await pg.wait_for_timeout(200)
+    await salva(civico='3 b')
+    condo = lambda: pg.evaluate("window.__folletto.stato.posizioni.filter((p) => p.sottotipo === 'condominio').map((p) => [p.civico, p.campanelli])")
+    verifica('solo il civico: 1 → 3B, i campanelli restano da dire', await condo() == [['3B', None]], await condo())
+    verifica('la barra in alto segue il civico giusto', 'condominio civico 3B' in await pg.inner_text('#pos'), await pg.inner_text('#pos'))
+    await salva(campanelli='6')
+    await detta(pg, 'Lettieri assente')
+    await salva(civico='5')
+    verifica('i cognomi dettati lì restano nel condominio col civico nuovo; quelli fuori non cambiano',
+             await contatti() == [['Fuori', '9', False], ['Lettieri', '5', True]], await contatti())
+    verifica('campanelli non toccati', await condo() == [['5', 6]], await condo())
+    await detta(pg, 'Moretti non interessato')
+    verifica('il cognome dettato dopo entra nello stesso condominio', ['Moretti', '5', True] in await contatti(), await contatti())
+    await detta(pg, 'Civico 5 Lettieri non interessato')
+    verifica('l\'aggiornamento a voce lo ritrova: nessun doppione', len(await contatti()) == 3, await contatti())
+    await salva(civico='')
+    verifica('civico cancellato per sbaglio: resta quello di prima', (await condo())[0][0] == '5')
+    await pg.reload(); await pg.wait_for_selector('#testo')
+    verifica('la correzione resta dopo aver riaperto l\'app', await condo() == [['5', 6]] and ['Lettieri', '5', True] in await contatti())
     await ctx.close()
 
 
