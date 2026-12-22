@@ -10,6 +10,9 @@ export const AVVISO_NON_SALVATO = 'Non sono riuscito a salvare questo citofono. 
 export const AVVISO_SALVATO_MA = 'Il citofono è salvato, ma la schermata non si è aggiornata bene. Se non lo vedi in lista, chiudi e riapri l\'app (non ridettarlo).';
 export const AVVISO_GENERICO = 'Qualcosa non ha funzionato. L\'errore è annotato: mandalo a Simona da Menu.';
 
+export const AVVISO_NOTIFICHE_TELEFONO = 'La rete c\'è, ma il telefono non riesce ad attivare le notifiche. Spegni e riaccendi il telefono e riprova. Se non va, manda l\'errore a Simona da Menu.';
+export const AVVISO_NOTIFICHE_SERVIZIO = 'Il servizio delle notifiche non risponde. Riprova tra qualche minuto. Se non va, manda l\'errore a Simona da Menu.';
+
 export function nuovoErrore({ dove, errore, frase = '', versione = '', quando = new Date() }) {
   const e = errore ?? {};
   return {

@@ -5,6 +5,14 @@
 
 export const NOVITA = [
   {
+    versione: '1.17.0',
+    righe: [
+      'I filtri si sommano: tocca "Assenti" e poi "Ripassi" per vederli insieme. Ritocca un tasto per toglierlo, "Tutti" per rivedere tutto.',
+      'Con un filtro acceso, dopo una modifica resti dov\'eri: le vie che hai chiuso non si riaprono più.',
+      'Se le notifiche non si attivano, ora l\'app dice perché e annota l\'errore per Simona.',
+    ],
+  },
+  {
     versione: '1.16.0',
     righe: [
       'L\'esito lo segni quando vuoi: tocca un appuntamento e poi "Com\'è andata?". Dall\'ora dell\'appuntamento lo trovi già anche nella striscia in alto.',

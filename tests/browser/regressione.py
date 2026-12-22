@@ -632,6 +632,7 @@ async def prove_filtri(b, url, errori):
     titolo = await pg.text_content('#titolo-lista')
     verifica('il titolo dice "solo appuntamenti"', 'solo appuntamenti' in titolo, titolo)
     verifica('"Appuntamenti": la via senza appuntamenti sparisce', await pg.locator('#lista-oggi details.via').count() == 1)
+    await pg.click('#filtri button[data-filtro="tutti"]')
     await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
     verifica('"Assenti": Rossi e Neri, anche se la via Po era chiusa', sorted(await visibili()) == ['Neri', 'Rossi'], await visibili())
     await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
@@ -645,8 +646,47 @@ async def prove_filtri(b, url, errori):
     await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
     verifica('"Assenti": compare il condominio con i campanelli senza esito', await pg.locator('#lista-oggi button[data-condo]').count() == 1)
     verifica('"Assenti": nel condominio non compare Russo (non interessato)', 'Russo' not in await visibili(), await visibili())
+    await pg.click('#filtri button[data-filtro="tutti"]')
     await pg.click('#filtri button[data-filtro="non_interessato"]'); await pg.wait_for_timeout(150)
     verifica('"Non interessati": Bianchi e Russo', sorted(await visibili()) == ['Bianchi', 'Russo'], await visibili())
+
+    print('Filtri insieme e posizione nella lista col filtro acceso (Dani 22/12, v1.17.0)')
+    await pg.click('#filtri button[data-filtro="tutti"]')
+    await pg.click('#filtri button[data-filtro="assente"]')
+    await pg.click('#filtri button[data-filtro="ripassare"]'); await pg.wait_for_timeout(150)
+    verifica('Assenti + Ripassi insieme: Rossi, Neri, Viola e Gialli', sorted(await visibili()) == ['Gialli', 'Neri', 'Rossi', 'Viola'], await visibili())
+    titolo = await pg.text_content('#titolo-lista')
+    verifica('il titolo dice "solo assenti + ripassi"', 'solo assenti + ripassi' in titolo, titolo)
+    accesi = "[...document.querySelectorAll('#filtri button.scelto')].map((b) => b.dataset.filtro)"
+    verifica('i due tasti restano accesi', await pg.evaluate(accesi) == ['assente', 'ripassare'], await pg.evaluate(accesi))
+    await detta(pg, 'Civico 5 Neri non interessato')
+    verifica('aggiornando a voce un contatto di oggi i filtri restano accesi', await pg.evaluate(accesi) == ['assente', 'ripassare'], await pg.evaluate(accesi))
+    verifica('Neri, ora non interessato, esce dalla lista filtrata', sorted(await visibili()) == ['Gialli', 'Rossi', 'Viola'], await visibili())
+
+    await pg.click('#filtri button[data-filtro="tutti"]')
+    for via in ('Lunga', 'Corta'):
+        await detta(pg, f'Adesso Stradella via {via}')
+        for i in range(1, 15):
+            await detta(pg, f'Civico {i} {via}{chr(64 + i)}sta assente')
+    await pg.click('#filtri button[data-filtro="assente"]'); await pg.wait_for_timeout(150)
+    # chiude la prima via (già fatta) e corregge un civico nella seconda
+    await pg.locator('#lista-oggi details.via > summary').first.click(); await pg.wait_for_timeout(150)
+    r = pg.locator('#lista-oggi details.via').nth(1).locator('button[data-id]').nth(7)
+    await pg.evaluate("(el) => el.scrollIntoView({ block: 'center' })", await r.element_handle()); await pg.wait_for_timeout(150)
+    cid = await r.get_attribute('data-id')
+    async def alto():
+        return await pg.evaluate("(id) => document.querySelector(`#lista-oggi button[data-id=\"${id}\"]`)?.getBoundingClientRect().top", cid)
+    prima = await alto()
+    await r.click(); await pg.fill('#s-civico', '99'); await pg.click('#s-conferma'); await pg.wait_for_timeout(300)
+    dopo = await alto()
+    verifica('col filtro: corretto il civico, la riga resta nello stesso punto dello schermo', dopo is not None and abs(dopo - prima) < 5, (prima, dopo))
+    verifica('col filtro: la via chiusa da Dani resta chiusa', await pg.evaluate("document.querySelector('#lista-oggi details.via').open") is False)
+    scroll = await pg.evaluate('scrollY')
+    await pg.click(f'#lista-oggi button[data-id="{cid}"]'); await pg.click('#scheda .esiti button[data-esito=non_interessato]')
+    await pg.click('#s-conferma'); await pg.wait_for_timeout(300)
+    verifica('col filtro: cambiato l\'esito la riga esce, ma la lista non si sposta', await alto() is None and abs(await pg.evaluate('scrollY') - scroll) < 5, (scroll, await pg.evaluate('scrollY')))
+    await pg.click('#filtri button[data-filtro="ripassare"]'); await pg.wait_for_timeout(150)
+    verifica('cambiando filtro le vie si riaprono tutte', await pg.locator('#lista-oggi details.via:not([open])').count() == 0)
     await ctx.close()
 
 
@@ -1228,6 +1268,23 @@ async def prove_notifiche(b, url, pg_senza, errori):
 
     await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_timeout(400)
     verifica('Menu: tasto "Attiva le notifiche"', await pg.is_visible('#m-notifiche-attiva'))
+    # Dani 22/12: "non è vero, internet va". Il messaggio dice cosa si è fermato e l'errore resta annotato
+    await pg.evaluate("""() => { window.__subscribe = PushManager.prototype.subscribe;
+      PushManager.prototype.subscribe = async () => { throw new DOMException('Registration failed - push service error', 'AbortError'); }; }""")
+    await pg.click('#m-notifiche-attiva'); await pg.wait_for_timeout(500)
+    avviso = await pg.inner_text('#toast')
+    verifica('iscrizione rifiutata dal telefono: non dà la colpa alla rete e dice cosa fare', 'La rete c' in avviso and 'riaccendi' in avviso, avviso)
+    nota = await pg.evaluate("window.__folletto.stato.errori.at(-1)?.messaggio")
+    verifica('l\'errore vero è annotato per Simona', nota and 'telefono' in nota and 'AbortError' in nota and 'push service error' in nota, nota)
+    verifica('nel Menu compare subito "Errori dell\'app da mandare a Simona"', await pg.is_visible('#m-errori'))
+    await pg.evaluate("PushManager.prototype.subscribe = window.__subscribe; document.querySelector('#toast').hidden = true")
+    rete['ok'] = False
+    await pg.click('#m-notifiche-attiva'); await pg.wait_for_timeout(500)
+    avviso = await pg.inner_text('#toast')
+    verifica('servizio irraggiungibile: lo dice, diverso dal problema del telefono', 'servizio delle notifiche non risponde' in avviso, avviso)
+    rete['ok'] = True
+    chiamate.clear()
+    await pg.evaluate("document.querySelector('#toast').hidden = true")
     await pg.click('#m-notifiche-attiva'); await pg.wait_for_timeout(800)
     percorsi = [c[0] for c in chiamate if c[0] != '']
     verifica('attivazione: chiede la chiave e iscrive il telefono', percorsi[:2] == ['/chiave', '/iscrivi'], percorsi)
