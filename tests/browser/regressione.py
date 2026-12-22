@@ -594,6 +594,7 @@ async def main():
         await prove_calendario(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
         await prove_backup(b, url, errori)
+        await prove_esito_subito(b, url, errori)
         await prove_civico_condominio(b, url, errori)
         await prove_tema(b, url, errori)
         await b.close()
@@ -976,6 +977,79 @@ async def prove_civico_condominio(b, url, errori):
     verifica('civico cancellato per sbaglio: resta quello di prima', (await condo())[0][0] == '5')
     await pg.reload(); await pg.wait_for_selector('#testo')
     verifica('la correzione resta dopo aver riaperto l\'app', await condo() == [['5', 6]] and ['Lettieri', '5', True] in await contatti())
+    await ctx.close()
+
+
+async def prove_esito_subito(b, url, errori):
+    print('Esito quando vuole Dani + dimostrazione al volo (Dani 22/12)')
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = '';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    import datetime as _dt
+    await pg.clock.set_fixed_time(_dt.datetime(2026, 12, 22, 15, 0))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    dati = lambda nome: pg.evaluate("(n) => { const c = window.__folletto.stato.contatti.find((x) => x.identificativo === n); return c && { esito: c.esito, data: c.data, ora: c.ora, app: c.esitoApp?.risultato ?? null, testo: c.esitoApp?.testo ?? null, ric: c.richiamo?.data ?? null, conf: c.confermato, tel: c.telefono }; }", nome)
+    scelto = lambda: pg.evaluate("document.querySelector('#scheda .esiti-app button.scelto')?.dataset.risultato ?? null")
+
+    async def scrivi(frase):
+        await pg.fill('#testo', frase); await pg.click('#invia'); await pg.wait_for_timeout(250)
+
+    async def nascondi():
+        await pg.evaluate("document.querySelector('#toast').hidden = true")
+
+    await scrivi('Adesso Codogno via Roma'); await nascondi()
+    await scrivi('Civico 6 Verdi appuntamento domani alle 17')
+    verifica('appuntamento appena dettato: nella conferma nessuna domanda sull\'esito', await pg.locator('#s-esito').count() == 0)
+    await pg.click('#s-conferma'); await pg.wait_for_timeout(200); await nascondi()
+    await riga(pg, 'Verdi')
+    verifica('tocco su un appuntamento, anche futuro: c\'è "Com\'è andata?"', "Com'è andata?" in await pg.inner_text('#s-esito'))
+    await pg.fill('#s-tel', '3331234567')
+    await pg.click('#s-esito'); await pg.wait_for_timeout(250)
+    verifica('si apre la scheda dell\'esito', "Com'è andata con Verdi?" in await pg.text_content('#scheda'))
+    await pg.click('#scheda [data-risultato="non_fatto"]'); await pg.click('#e-salva'); await pg.wait_for_timeout(250); await nascondi()
+    v = await dati('Verdi')
+    verifica('esito salvato senza aspettare, e il telefono scritto prima non si perde', v['app'] == 'non_fatto' and v['tel'] == '3331234567', v)
+    verifica('si torna alla lista', await pg.is_hidden('#scheda') and await pg.is_visible('#lista-oggi'))
+    await riga(pg, 'Verdi')
+    verifica('riaperto: il tasto dice com\'è andata e si può cambiare', 'Non fatto' in await pg.inner_text('#s-esito'))
+    await pg.fill('#s-data', '2026-12-24'); await pg.dispatch_event('#s-data', 'change')
+    await pg.click('#s-conferma'); await pg.wait_for_timeout(200); await nascondi()
+    v = await dati('Verdi')
+    verifica('rifissato al 24: l\'app richiederà com\'è andata', v['app'] is None and v['data'] == '2026-12-24', v)
+
+    # striscia dall'ora dell'appuntamento, appena riapre l'app
+    await scrivi('Civico 8 Neri appuntamento oggi alle 16'); await pg.click('#s-conferma'); await pg.wait_for_timeout(200); await nascondi()
+    verifica('prima dell\'ora: nessuna striscia', (await pg.inner_text('#da-aggiornare')).strip() == '')
+    await pg.clock.set_fixed_time(_dt.datetime(2026, 12, 22, 16, 5))
+    await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(150)
+    verifica('alle 16:05, riaprendo l\'app: "1 appuntamento da aggiornare"', '1 appuntamento da aggiornare' in await pg.inner_text('#da-aggiornare'), await pg.inner_text('#da-aggiornare'))
+
+    # al volo
+    await scrivi('Civico 12 Rossi dimostrazione al volo, non era il momento, ci pensa col marito, richiamare tra 3 mesi')
+    verifica('al volo: si apre subito l\'esito, già scelto dalle parole', "Com'è andata con Rossi?" in await pg.text_content('#scheda') and await scelto() == 'non_momento', await scelto())
+    verifica('la scheda dice "Dimostrazione al volo"', 'Dimostrazione al volo' in await pg.inner_text('#scheda'))
+    await pg.click('#e-salva'); await pg.wait_for_timeout(250); await nascondi()
+    r = await dati('Rossi')
+    verifica('salvata come appuntamento di adesso, con esito, dettagli e richiamo tra 3 mesi',
+             [r['esito'], r['data'], r['ora'], r['app'], r['ric']] == ['appuntamento', '2026-12-22', '16:05', 'non_momento', '2027-03-22'] and 'marito' in r['testo'], r)
+    await scrivi('Civico 14 Bianchi dimostrazione al volo')
+    verifica('al volo senza altro: chiede com\'è andata, niente scelto da solo', "Com'è andata con Bianchi?" in await pg.text_content('#scheda') and await scelto() is None)
+    await pg.click('#e-dopo'); await pg.wait_for_timeout(200); await nascondi()
+    verifica('"Dopo": resta nella striscia, non si perde', '2 appuntamenti da aggiornare' in await pg.inner_text('#da-aggiornare'), await pg.inner_text('#da-aggiornare'))
+    # aveva segnato assente, poi lo fanno entrare
+    await scrivi('Civico 16 Gialli assente'); await nascondi()
+    await scrivi('Civico 16 Gialli dimostrazione al volo venduto')
+    await pg.click('#e-salva'); await pg.wait_for_timeout(250); await nascondi()
+    n = await pg.evaluate("window.__folletto.stato.contatti.filter((c) => c.identificativo === 'Gialli').length")
+    g = await dati('Gialli')
+    verifica('da assente a dimostrazione al volo venduta: nessun doppione', n == 1 and g['esito'] == 'appuntamento' and g['app'] == 'venduto', (n, g))
+    # a tocchi, senza dettare
+    await scrivi('Civico 18 Moretti assente'); await nascondi()
+    await riga(pg, 'Moretti'); await pg.click('#scheda [data-esito="appuntamento"]'); await pg.click('#s-esito'); await pg.wait_for_timeout(200)
+    await pg.click('#scheda [data-risultato="nessun_interesse"]'); await pg.click('#e-salva'); await pg.wait_for_timeout(250); await nascondi()
+    m = await dati('Moretti')
+    verifica('anche a tocchi: Appuntamento → Com\'è andata? vale adesso', [m['data'], m['ora'], m['app']] == ['2026-12-22', '16:05', 'nessun_interesse'], m)
     await ctx.close()
 
 

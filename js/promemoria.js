@@ -30,7 +30,7 @@ const TIPO = { appuntamento: 'appuntamento', ripassare: 'ripasso' };
 
 // Ora in cui deve suonare il promemoria di un contatto (null se non ne ha uno).
 export function quandoAvvisare(c, anticipo = ANTICIPO_MINUTI) {
-  if (!TIPO[c?.esito] || !c.data || !c.ora || c.daFissare) return null;
+  if (!TIPO[c?.esito] || !c.data || !c.ora || c.daFissare || c.esitoApp) return null; // esito già segnato (es. disdetto prima): non suona più
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.data) || !/^\d{1,2}:\d{2}$/.test(c.ora)) return null;
   return istante(c.data, c.ora) - anticipo * 60 * 1000;
 }

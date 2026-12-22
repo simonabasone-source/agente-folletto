@@ -5,6 +5,13 @@
 
 export const NOVITA = [
   {
+    versione: '1.16.0',
+    righe: [
+      'L\'esito lo segni quando vuoi: tocca un appuntamento e poi "Com\'è andata?". Dall\'ora dell\'appuntamento lo trovi già anche nella striscia in alto.',
+      'Ti fanno entrare subito? Detta "Civico 12 Rossi dimostrazione al volo": si apre la scheda dell\'esito. Puoi dire tutto insieme: "…al volo, venduto".',
+    ],
+  },
+  {
     versione: '1.15.1',
     righe: ['Se sbagli il civico di un condominio, tocca la sua riga e correggilo: i cognomi dettati lì lo seguono da soli.'],
   },
