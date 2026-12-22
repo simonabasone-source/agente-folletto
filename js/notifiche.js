@@ -5,6 +5,10 @@
 
 export const NOVITA = [
   {
+    versione: '1.15.1',
+    righe: ['Se sbagli il civico di un condominio, tocca la sua riga e correggilo: i cognomi dettati lì lo seguono da soli.'],
+  },
+  {
     versione: '1.15.0',
     righe: ['Tema scuro per la sera: Menu → Tema. Su "Automatico" segue il telefono; al sole prova "Chiaro".'],
   },
