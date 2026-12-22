@@ -5,6 +5,18 @@
 
 export const NOVITA = [
   {
+    versione: '1.15.0',
+    righe: ['Tema scuro per la sera: Menu → Tema. Su "Automatico" segue il telefono; al sole prova "Chiaro".'],
+  },
+  {
+    versione: '1.14.0',
+    righe: [
+      'Backup automatico: se perdi o rompi il telefono, ritrovi clienti e appuntamenti su quello nuovo. Fallo con calma a fine giro: Menu → "Attiva il backup automatico".',
+      'L\'app ti propone una password: 5 parole e un numero. Scrivila tutta su un foglio, metti la spunta e tocca Continua.',
+      'Il foglio tienilo a casa, non insieme al telefono: senza quella password i dati non li recupera nessuno, nemmeno Simona.',
+    ],
+  },
+  {
     versione: '1.13.3',
     righe: [
       'Anche con "Altro" e "Dimostrativo / offerta" puoi scegliere quando richiamare: tra 1, 3, 6 mesi o un giorno preciso.',

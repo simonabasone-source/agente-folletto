@@ -10,11 +10,12 @@ import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { promemoriaDaProgrammare, ANTICIPO_MINUTI, ORA_FRASI } from './promemoria.js';
 import * as push from './push.js';
+import * as backup from './backup.js';
 import { daAggiornare, analizzaEsito, dataRichiamo, RISULTATI, RICHIAMO_BASE_MESI, CON_RICHIAMO, mesiDopo } from './esito.js';
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
 import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
 
-const VERSIONE_APP = '1.13.3 (Step 2)';
+const VERSIONE_APP = '1.15.0 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -66,7 +67,7 @@ async function avvio() {
       // controlla gli aggiornamenti ogni 15 minuti e ogni volta che Dani riprende in mano il telefono
       setInterval(() => reg.update().catch(() => {}), 15 * 60 * 1000);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') { reg.update().catch(() => {}); aggiornaPromemoria(); }
+        if (document.visibilityState === 'visible') { reg.update().catch(() => {}); aggiornaPromemoria(); programmaBackup(); }
         // Dani chiude l'app o blocca il telefono: quello che è cambiato parte subito, senza aspettare
         else if (push.configurato()) mandaPromemoria();
       });
@@ -74,7 +75,7 @@ async function avvio() {
     // nuova versione installata: notifica nella campanella (mai ricarica automatica)
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (avevaVersione) segnalaAggiornamento(); });
   }
-  window.addEventListener('online', () => aggiornaPromemoria());
+  window.addEventListener('online', () => { aggiornaPromemoria(); programmaBackup(); });
   // Step 2: tocco sulla notifica "Com'è andata?" → si apre la scheda dell'esito di quell'appuntamento
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.apri === 'esito') apriEsitoDaId(e.data.id); });
@@ -173,6 +174,163 @@ function render() {
   if (stato.vista === 'agenda') { app.innerHTML = htmlAgenda(); }
   if (stato.vista === 'menu') { app.innerHTML = htmlMenu(); collegaMenu(); }
   aggiornaPromemoria();
+  programmaBackup();
+}
+
+// ---------------------------------------------------------------- backup automatico cifrato (v1.14.0)
+// Parte da solo mentre Dani usa l'app: al massimo ogni 2 ore e solo se è cambiato qualcosa.
+// (Un'app web chiusa non può lavorare di notte: per questo il backup si fa durante il giorno.)
+let timerBackup = null;
+function programmaBackup() {
+  if (!backup.configurato()) return;
+  clearTimeout(timerBackup);
+  // aspetta qualche secondo di calma: non deve rallentare Dani mentre detta
+  timerBackup = setTimeout(async () => {
+    try {
+      const r = await backup.faiBackup();
+      if (r !== 'spento' && r !== 'presto') await avvisaBackupVecchio();
+    } catch { /* si riprova al prossimo giro */ }
+    disegnaBackupMenu();
+  }, window.__attesaBackup ?? 5000);
+}
+
+// backup fermo da più di 3 giorni: una riga nella campanella (una sola), che sparisce quando torna a funzionare
+async function avvisaBackupVecchio() {
+  const vecchio = backup.daAvvisare(await backup.leggiStato());
+  const presente = stato.notifiche.some((n) => n.tipo === 'backup');
+  if (vecchio === presente) return;
+  if (vecchio) stato.notifiche.unshift({ id: db.nuovoId(), tipo: 'backup', titolo: 'Backup fermo da più di 3 giorni', righe: ['Quando hai rete apri Menu e tocca "Fai il backup adesso". Se non va, dillo a Simona.'], quando: new Date().toISOString(), letta: false });
+  else stato.notifiche = stato.notifiche.filter((n) => n.tipo !== 'backup');
+  await salvaNotifiche();
+}
+
+const quandoTesto = (ms) => `${dataBreve(isoDate(new Date(ms)))} ${isoTime(new Date(ms))}`;
+function motivoErrore(e) {
+  if (e?.stato === 404 || e?.stato === 400) return 'Il servizio dei backup non è ancora pronto: dillo a Simona.';
+  if (e?.stato) return `Il servizio dei backup ha risposto con un errore (${e.stato}): dillo a Simona.`;
+  return 'Non riesco a collegarmi: controlla di avere rete e riprova.';
+}
+
+async function disegnaBackupMenu() {
+  if (!$('#m-backup')) return;
+  const s = await backup.leggiStato();
+  const box = $('#m-backup');
+  if (!box) return;
+  if (!s) {
+    box.innerHTML = `<button class="menu-voce" id="m-backup-attiva" style="border:2px solid var(--verde);font-weight:700">Attiva il backup automatico</button>
+      <p class="nota">Se perdi o rompi il telefono, ritrovi clienti e appuntamenti su quello nuovo. I dati partono già cifrati: senza la tua password non li legge nessuno.</p>
+      <button class="menu-voce" id="m-backup-recupera">Recupera i dati da un backup</button>`;
+  } else {
+    const rosso = s.errore || backup.daAvvisare(s);
+    const riga = `${s.riuscito ? `Ultimo backup: ${quandoTesto(s.riuscito)}.` : 'Nessun backup ancora fatto.'}${s.errore ? ` Ultimo tentativo non riuscito (${quandoTesto(s.errore.quando)}): riprovo da solo.` : ''}`;
+    box.innerHTML = `<p class="nota"><b>✓ Backup automatico attivo</b></p>
+      <p class="nota" id="m-backup-stato"${rosso ? ' style="color:var(--rosso-testo)"' : ''}>${esc(riga)}</p>
+      <button class="menu-voce" id="m-backup-ora">Fai il backup adesso</button>
+      <button class="menu-voce" id="m-backup-recupera">Recupera i dati da un backup</button>
+      <button class="menu-voce" id="m-backup-attiva">Cambia la password del backup</button>`;
+  }
+  $('#m-backup-attiva').addEventListener('click', attivaBackup);
+  $('#m-backup-recupera').addEventListener('click', () => recuperaBackup());
+  $('#m-backup-ora')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    const r = await backup.faiBackup({ subito: true }).catch(() => 'errore');
+    const st = await backup.leggiStato();
+    toast({ fatto: 'Backup fatto.', vuoto: 'Non c\'è ancora nessun contatto da salvare.', 'senza-rete': 'Sei senza rete: lo faccio appena torna.' }[r] ?? motivoErrore(st?.errore));
+    await avvisaBackupVecchio();
+    disegnaBackupMenu();
+  });
+}
+
+// finestra a tutta larghezza con un messaggio di stato; `azione` restituisce null = fatto, chiudi · '' = resta aperta (passo successivo) · testo = errore da mostrare
+function finestraBackup(html, azione) {
+  const d = document.createElement('dialog');
+  d.className = 'dialog-backup';
+  d.innerHTML = `<form>${html}<p class="nota" id="b-esito" role="status"></p>
+    <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="secondario" id="b-annulla" style="flex:1">Annulla</button>
+    <button type="submit" class="conferma" id="b-ok" style="flex:2">Continua</button></div></form>`;
+  document.body.appendChild(d);
+  d.addEventListener('close', () => d.remove());
+  d.querySelector('#b-annulla').addEventListener('click', () => d.close());
+  d.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ok = d.querySelector('#b-ok'), esito = d.querySelector('#b-esito');
+    ok.disabled = true; esito.style.color = ''; esito.textContent = 'Un momento…';
+    let errore;
+    try { errore = await azione(d); } catch (err) { errore = 'stato' in err || err instanceof TypeError ? motivoErrore(err) : err.message; }
+    if (errore === null) { d.close(); return; }
+    esito.style.color = errore ? 'var(--rosso-testo)' : ''; esito.textContent = errore; ok.disabled = false;
+  });
+  d.showModal();
+  return d;
+}
+
+function attivaBackup() {
+  const d = finestraBackup(`
+    <p class="via-nome" style="margin:0 4px 8px">Password del backup</p>
+    <p class="nota"><b>Scrivila su carta e tienila a casa, non nel telefono.</b> Se perdi il telefono e anche la password, i dati non li recupera nessuno, nemmeno Simona.</p>
+    <label class="campo"><span>Puoi tenere questa o scriverne una tua</span><textarea name="password" rows="2" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></label>
+    <label class="spunta"><input type="checkbox" name="scritta"> L'ho scritta su carta</label>`, async (dlg) => {
+    const f = new FormData(dlg.querySelector('form'));
+    const problema = backup.problemaPassword(f.get('password'));
+    if (problema) return problema;
+    if (!f.get('scritta')) return 'Prima scrivila su carta, poi metti la spunta.';
+    const chiavi = await backup.ricavaChiavi(f.get('password'));
+    const attuale = await backup.leggiStato();
+    // telefono nuovo + password vecchia: c'è già un backup, non va coperto con un'app quasi vuota
+    if (attuale?.archivio !== chiavi.archivio && (await backup.elenco(chiavi.archivio)).length) {
+      return 'Con questa password c\'è già un backup. Tocca Annulla e poi "Recupera i dati da un backup".';
+    }
+    await backup.accendi(chiavi);
+    const r = await backup.faiBackup({ subito: true });
+    toast(r === 'fatto' ? 'Backup attivo: il primo è già fatto.' : r === 'vuoto' ? 'Backup attivo: parte col primo contatto.' : 'Backup attivo: il primo parte appena possibile.');
+    disegnaBackupMenu();
+    return null;
+  });
+  d.querySelector('textarea').value = backup.proponiPassword();
+}
+
+function recuperaBackup() {
+  let chiavi = null, lista = null, dati = null;
+  finestraBackup(`
+    <p class="via-nome" style="margin:0 4px 8px">Recupera i dati</p>
+    <div id="b-passo"><label class="campo"><span>La password scritta sul foglio</span><textarea name="password" rows="2" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></label>
+    <p class="nota">Maiuscole e accenti non contano.</p></div>`, async (dlg) => {
+    const passo = dlg.querySelector('#b-passo');
+    const avanti = (html, tasto) => { passo.innerHTML = html; dlg.querySelector('#b-ok').textContent = tasto; };
+    if (!lista) {
+      const p = new FormData(dlg.querySelector('form')).get('password');
+      chiavi = await backup.ricavaChiavi(p);
+      const trovati = await backup.elenco(chiavi.archivio);
+      if (!trovati.length) return 'Nessun backup con questa password. Ricontrolla le parole sul foglio, una per una.';
+      lista = trovati;
+      avanti(`<p class="nota">Scegli il giorno. Di solito va bene il primo.</p>${lista.map((b, i) => `<label class="spunta"><input type="radio" name="slot" value="${b.slot}" ${i ? '' : 'checked'}> ${esc(quandoTesto(b.quando))}</label>`).join('')}`, 'Continua');
+      return '';
+    }
+    if (!dati) {
+      dati = await backup.scarica(chiavi, Number(new FormData(dlg.querySelector('form')).get('slot')));
+      const qui = stato.contatti.length;
+      avanti(`<p>Nel backup ci sono <b>${dati.contatti.length} contatti</b>.</p>${qui ? `<p class="nota" style="color:var(--rosso-testo)">Su questo telefono ce ne sono già ${qui}: quelli presenti anche nel backup tornano com'erano allora. Quelli nuovi restano.</p>` : ''}`, 'Recupera');
+      return '';
+    }
+    await db.importa(dati);
+    await rileggiTutto();
+    // da qui in poi anche questo telefono fa il backup, con la stessa password
+    if ((await backup.leggiStato())?.archivio !== chiavi.archivio) await backup.accendi(chiavi);
+    toast(`Recuperati ${dati.contatti.length} contatti.`);
+    render();
+    return null;
+  });
+}
+
+// dopo un recupero o un'importazione la memoria dell'app va riletta dal database
+async function rileggiTutto() {
+  stato.contatti = await db.tutti('contatti');
+  stato.posizioni = await db.tutti('posizioni');
+  stato.correzioni = await db.tutti('correzioni');
+  stato.ctx = await db.leggiMeta('ctx', stato.ctx);
+  // "nuova versione" e "backup fermo" riguardavano il telefono di allora
+  stato.notifiche = (await db.leggiMeta('notifiche', stato.notifiche)).filter((n) => !['aggiornamento', 'backup'].includes(n.tipo));
+  stato.errori = await db.leggiMeta('errori', stato.errori);
 }
 
 // ---------------------------------------------------------------- notifiche vere (v1.10.0)
@@ -312,7 +470,7 @@ function aggiornaGiro() {
     <button><b>${s.ripassi}</b><span>Ripassi</span></button>
     <button><b>${s.nonInteressati}</b><span>Non int.</span></button>`;
   $('#dettaglio-num').innerHTML = stato.dettaglioNumeri
-    ? `<div class="dettaglio-num">Parlato con <b>${s.parlati}</b> · Assenti <b>${s.assenti}</b>${s.daConfermare ? ` · <span style="color:var(--rosso)">Da confermare <b>${s.daConfermare}</b></span>` : ''}</div>`
+    ? `<div class="dettaglio-num">Parlato con <b>${s.parlati}</b> · Assenti <b>${s.assenti}</b>${s.daConfermare ? ` · <span style="color:var(--rosso-testo)">Da confermare <b>${s.daConfermare}</b></span>` : ''}</div>`
     : '';
   const condominiOggi = stato.posizioni.filter((p) => p.giorno === giorno && p.sottotipo === 'condominio');
   const tuttiGruppi = raggruppaPerVia(stato.contatti.filter((c) => c.giorno === giorno), condominiOggi);
@@ -904,12 +1062,12 @@ function htmlAgenda() {
   // Step 2: appuntamenti passati da 2 ore senza esito, finché Dani non li sistema (richiesta del 04/12)
   const agg = daAggiornare(stato.contatti);
   if (agg.length) {
-    h += `<h2 style="color:var(--rosso)" id="titolo-da-aggiornare">Da aggiornare (${agg.length})</h2><ul class="lista">${agg.map((c) => `<li class="e-appuntamento"><button data-aggiorna="${c.id}">
+    h += `<h2 style="color:var(--rosso-testo)" id="titolo-da-aggiornare">Da aggiornare (${agg.length})</h2><ul class="lista">${agg.map((c) => `<li class="e-appuntamento"><button data-aggiorna="${c.id}">
       <span class="ora">${esc(c.ora)}</span>
       <span><span class="nome">${soloCivico(c) ? esc(c.identificativo) : esc(c.identificativo || '?')}</span> <span class="badge b-appuntamento">Com'è andata?</span></span>
       <span class="sotto">${esc([dataBreve(c.data), indirizzo(c)].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`;
   }
-  if (sospesi.length) h += `<h2 style="color:var(--rosso)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
+  if (sospesi.length) h += `<h2 style="color:var(--rosso-testo)">Da confermare</h2><ul class="lista">${sospesi.map((c) => rigaContatto(c, isoTime(new Date(c.creato)))).join('')}</ul>`;
   h += htmlCalendario(riga);
   h += '<h2>Prossimi giorni</h2>';
   if (!gruppi.length) h += `<p class="vuoto">${scelto > g ? 'Nessun altro appuntamento in agenda.' : 'Nessun appuntamento in agenda.'}</p>`;
@@ -937,11 +1095,15 @@ function htmlMenu() {
     ${push.configurato() ? '<h2>Notifiche sul telefono</h2><div id="m-notifiche"><p class="nota">…</p></div>' : ''}
     <h2>Posizione</h2>
     <button class="menu-voce" id="m-pos">Cambia paese / via / civico a mano</button>
+    <h2>Tema</h2>
+    <div class="temi" id="m-tema">${[['auto', 'Automatico'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(([t, nome]) => `<button type="button" data-tema="${t}" class="${window.temaApp.scelta === t ? 'scelto' : ''}">${nome}</button>`).join('')}</div>
+    <p class="nota">Automatico segue il telefono. Sotto il sole di solito si legge meglio il chiaro.</p>
     <h2>Backup</h2>
+    ${backup.configurato() ? '<div id="m-backup"><p class="nota">…</p></div>' : ''}
     <button class="menu-voce" id="m-esporta">Esporta backup (file)</button>
     <button class="menu-voce" id="m-importa">Importa backup</button>
     <input type="file" id="m-file" accept="application/json,.json" hidden>
-    <p class="nota">I dati sono solo su questo telefono. Fai un backup una volta a settimana e salvalo sul tuo Google Drive. Non mandarlo in chat: contiene i dati dei clienti.</p>
+    <p class="nota">Il file del backup a mano non è cifrato: salvalo solo sul tuo Google Drive, una volta a settimana. Non mandarlo in chat: contiene i dati dei clienti.</p>
     <h2>Cognomi corretti (${corr.length})</h2>
     ${corr.length ? `<ul class="lista">${corr.map((c) => `<li><button data-corr="${esc(c.da)}"><span class="ora">✕</span><span><span class="nome">${esc(c.a)}</span></span><span class="sotto">quando la tastiera scrive «${esc(c.da)}»</span></button></li>`).join('')}</ul><p class="nota">Tocca una correzione per eliminarla.</p>` : '<p class="vuoto">Nessuna. Quando correggi un cognome nella scheda, l\'app lo ricorda qui.</p>'}
     <h2>Info</h2>
@@ -1011,7 +1173,7 @@ async function disegnaNotificheMenu() {
     const invio = !u ? 'Promemoria non ancora mandati al servizio.'
       : u.ok ? `Ultimo invio al servizio: ${quando} · ${u.promemoria === 1 ? '1 promemoria' : `${u.promemoria} promemoria`}.`
         : `Ultimo invio non riuscito (${quando}): riprovo da solo appena c'è rete.`;
-    box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p><p class="nota" id="m-notifiche-invio"${u && !u.ok ? ' style="color:var(--rosso)"' : ''}>${esc(invio)}</p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;
+    box.innerHTML = `<p class="nota" id="m-notifiche-stato"><b>✓ Notifiche attive</b></p><p class="nota" id="m-notifiche-invio"${u && !u.ok ? ' style="color:var(--rosso-testo)"' : ''}>${esc(invio)}</p>${spiega}<button class="menu-voce" id="m-notifiche-prova">Manda una notifica di prova</button>`;
   }
   else box.innerHTML = `<button class="menu-voce" id="m-notifiche-attiva" style="border:2px solid var(--verde, #2e7d32);font-weight:700">Attiva le notifiche</button>${spiega}`;
   $('#m-notifiche-attiva')?.addEventListener('click', async (e) => {
@@ -1037,6 +1199,13 @@ async function disegnaNotificheMenu() {
 
 function collegaMenu() {
   disegnaNotificheMenu();
+  disegnaBackupMenu();
+  $('#m-tema').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tema]');
+    if (!b) return;
+    window.temaApp.scegli(b.dataset.tema);
+    document.querySelectorAll('#m-tema button').forEach((x) => x.classList.toggle('scelto', x === b));
+  });
   $('#m-segnala').addEventListener('click', inviaSegnalazioni);
   $('#m-errori')?.addEventListener('click', inviaErrori);
   $('#m-rimetti')?.addEventListener('click', async () => {
@@ -1064,9 +1233,7 @@ function collegaMenu() {
     if (!f) return;
     try {
       await db.importa(JSON.parse(await f.text()));
-      stato.contatti = await db.tutti('contatti');
-      stato.posizioni = await db.tutti('posizioni');
-      stato.correzioni = await db.tutti('correzioni');
+      await rileggiTutto();
       toast('Backup importato.');
       render();
     } catch (err) { toast(err.message || 'File non valido.'); }

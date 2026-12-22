@@ -593,6 +593,8 @@ async def main():
         await prove_esito(b, url, errori)
         await prove_calendario(b, url, errori)
         await prove_notifiche(b, url, pg, errori)
+        await prove_backup(b, url, errori)
+        await prove_tema(b, url, errori)
         await b.close()
     srv.shutdown()
 
@@ -845,6 +847,212 @@ FINTO_PUSH = """(() => {
     PushManager.prototype.getSubscription = async function () { return localStorage.getItem('__iscritto') ? ab : null; };
   }
 })();"""
+
+
+# scritte visibili con contrasto sotto 4,5 (soglia di leggibilità WCAG AA) rispetto al fondo che hanno davvero dietro
+CONTRASTO = """() => {
+  const num = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const fondo = (e) => { for (; e; e = e.parentElement) { const c = num(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] > 0) return c; } return [255, 255, 255]; };
+  const male = [];
+  const radice = document.querySelector('dialog[open]') || [...document.querySelectorAll('#scheda, #pannello-notifiche')].find((e) => !e.hidden) || document.body;
+  for (const e of radice.querySelectorAll('*')) {
+    const scritto = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || (['INPUT', 'TEXTAREA'].includes(e.tagName) && e.value);
+    if (!scritto || !e.checkVisibility() || e.closest('[hidden]') || e.disabled) continue;
+    const a = lum(num(getComputedStyle(e).color)), b = lum(fondo(e));
+    const k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (k < 4.5) male.push(`${e.className || e.id || e.tagName} «${(e.textContent || e.value).trim().slice(0, 25)}» ${k.toFixed(1)}`);
+  }
+  return [...new Set(male)];
+}"""
+
+
+async def riempi_tema(pg):
+    """Una giornata con tutti i tipi di riga, per guardare i colori."""
+    for f in ['Adesso Codogno via Roma', 'Civico 2 Verdi assente', 'Civico 4 Neri non interessato', 'Civico 6 Rossi appuntamento domani alle 17',
+              'Civico 8 Gialli ripassare domani alle 18', 'Civico 10 condominio 6 campanelli', 'Lettieri assente', 'Moretti non interessato']:
+        await detta(pg, f)
+
+
+async def prove_tema(b, url, errori, cartella=None):
+    print('Tema chiaro / scuro (v1.15.0)')
+    ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT', color_scheme='light')
+    await ctx.route('**/js/push-config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body="export const INDIRIZZO_SERVIZIO = 'https://servizio.prova.invalid';"))
+    pg = await ctx.new_page()
+    pg.on('pageerror', lambda e: errori.append(str(e)))
+    await pg.goto(url); await pg.wait_for_selector('#testo')
+    tema = lambda: pg.evaluate('document.documentElement.dataset.tema')
+    verifica('appena installata segue il telefono: chiaro', await tema() == 'chiaro')
+    await pg.emulate_media(color_scheme='dark'); await pg.wait_for_timeout(200)
+    verifica('il telefono passa allo scuro → anche l\'app, da sola', await tema() == 'scuro')
+    await riempi_tema(pg)
+
+    async def foto(nome):
+        if cartella:
+            await pg.screenshot(path=f'{cartella}/{nome}.png')
+
+    async def leggibile(dove):
+        male = await pg.evaluate(CONTRASTO)
+        verifica(f'scuro, {dove}: tutte le scritte si leggono (contrasto almeno 4,5)', not male, male)
+
+    colori = await pg.evaluate("""['e-assente', 'e-ripassare', 'e-non_interessato', 'e-appuntamento', 'condominio'].map((c) => getComputedStyle(document.querySelector('#lista-oggi li.' + c)).backgroundColor)""")
+    verifica('scuro: i 5 tipi di riga hanno colori tutti diversi', len(set(colori)) == 5, colori)
+    await leggibile('Giro'); await foto('scuro-giro')
+    await pg.locator('#lista-oggi details.via').first.scroll_into_view_if_needed(); await foto('scuro-lista')
+    await riga(pg, 'Rossi'); await leggibile('scheda del contatto'); await foto('scuro-scheda')
+    await pg.click('#s-conferma'); await pg.wait_for_timeout(200)
+    await pg.evaluate("document.querySelector('#toast').hidden = true")
+    await pg.evaluate("window.__folletto.apriEsitoDaId(window.__folletto.stato.contatti.find((c) => c.identificativo === 'Rossi').id)"); await pg.wait_for_timeout(200)
+    await leggibile('"Com\'è andata?"')
+    await pg.reload(); await pg.wait_for_selector('#testo')
+    await pg.click('#campanella'); await leggibile('notifiche'); await pg.click('#n-chiudi')
+    await pg.click('#nav button[data-vista="agenda"]'); await leggibile('Agenda'); await foto('scuro-agenda')
+    await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_selector('#m-backup-attiva'); await leggibile('Menu')
+    await pg.click('#m-backup-attiva'); await leggibile('finestra del backup'); await foto('scuro-backup'); await pg.click('#b-annulla')
+
+    await pg.click('#m-tema button[data-tema="chiaro"]')
+    verifica('scelto "Chiaro": resta chiaro anche col telefono scuro', await tema() == 'chiaro' and await pg.locator('#m-tema .scelto').inner_text() == 'Chiaro')
+    await pg.reload(); await pg.wait_for_selector('#testo')
+    verifica('la scelta resta dopo aver riaperto l\'app', await tema() == 'chiaro')
+    prima = await pg.evaluate("performance.getEntriesByType('resource').length > 0 && !!document.querySelector('head script[src=\"js/tema.js\"]:not([type]):not([defer]):not([async])')")
+    verifica('il tema si applica prima di disegnare la pagina (niente lampo bianco)', prima)
+    await pg.click('#nav button[data-vista="menu"]'); await pg.click('#m-tema button[data-tema="scuro"]')
+    await pg.emulate_media(color_scheme='light'); await pg.wait_for_timeout(200)
+    verifica('scelto "Scuro": resta scuro anche col telefono chiaro', await tema() == 'scuro')
+    await pg.click('#m-tema button[data-tema="auto"]')
+    verifica('"Automatico" torna a seguire il telefono', await tema() == 'chiaro')
+    await pg.click('#nav button[data-vista="giro"]')
+    chiari = await pg.evaluate("""['e-assente', 'e-ripassare', 'e-non_interessato', 'e-appuntamento'].map((c) => getComputedStyle(document.querySelector('#lista-oggi li.' + c)).backgroundColor)""")
+    verifica('chiaro: i colori scelti da Dani non sono cambiati', chiari == ['rgb(255, 255, 255)', 'rgb(219, 238, 252)', 'rgb(227, 230, 229)', 'rgb(225, 243, 236)'], chiari)
+    await foto('chiaro-giro')
+    await pg.locator('#lista-oggi details.via').first.scroll_into_view_if_needed(); await foto('chiaro-lista')
+    await ctx.close()
+
+
+async def prove_backup(b, url, errori):
+    """Backup cifrato: app vera + programma Cloudflare vero (in locale), su due telefoni diversi."""
+    import json as _json
+    import re as _re
+    import subprocess
+    import urllib.request
+    print('Backup automatico cifrato (v1.14.0)')
+    srv = subprocess.Popen(['node', str(RADICE / 'tests/aiuti/servizio-locale.mjs')], stdout=subprocess.PIPE, text=True)
+    servizio = f'http://127.0.0.1:{srv.stdout.readline().strip()}'
+    kv = lambda: [v for v in _json.loads(urllib.request.urlopen(servizio + '/_kv').read()) if v['k'].startswith('backup:')]
+
+    async def telefono():
+        ctx = await b.new_context(viewport={'width': 393, 'height': 850}, is_mobile=True, has_touch=True, locale='it-IT')
+        await ctx.add_init_script('window.__attesaBackup = 100;')
+
+        async def config(route):
+            await route.fulfill(status=200, content_type='text/javascript', body=f"export const INDIRIZZO_SERVIZIO = '{servizio}';")
+        await ctx.route('**/js/push-config.js', config)
+        pg = await ctx.new_page()
+        pg.on('pageerror', lambda e: errori.append(str(e)))
+        await pg.goto(url); await pg.wait_for_selector('#testo')
+        return ctx, pg
+
+    async def menu(pg):
+        await pg.click('#nav button[data-vista="menu"]'); await pg.wait_for_selector('#m-backup-recupera')
+
+    async def esito(pg):
+        await pg.wait_for_function("(() => { const e = document.querySelector('#b-esito'); return !e || (e.textContent && e.textContent !== 'Un momento…'); })()")
+        return await pg.inner_text('#b-esito') if await pg.locator('#b-esito').count() else None
+
+    async def orologio(pg, ore):
+        # sposta indietro l'ultimo backup riuscito, come se fossero passate N ore
+        await pg.evaluate("""(ore) => new Promise((ok) => { const r = indexedDB.open('agente-folletto'); r.onsuccess = () => {
+          const s = r.result.transaction('meta', 'readwrite').objectStore('meta'); const g = s.get('backupCloud');
+          g.onsuccess = () => { const x = g.result; x.v.riuscito -= ore * 3600000; x.v.attivato -= ore * 3600000; s.put(x).onsuccess = () => { r.result.close(); ok(); }; }; }; })""", ore)
+
+    try:
+        ctx, pg = await telefono()
+        await detta(pg, 'Adesso Codogno via Roma')
+        await detta(pg, 'Civico 12 Lettieri assente')
+        await pg.wait_for_timeout(500)
+        verifica('backup non attivato: non parte niente', kv() == [])
+        await menu(pg)
+        await pg.click('#m-backup-attiva')
+        password = await pg.input_value('.dialog-backup textarea')
+        verifica('propone 5 parole e un numero', bool(_re.fullmatch(r'([a-z]+ ){5}\d\d', password)), password)
+        await pg.click('#b-ok')
+        verifica('senza la spunta "scritta su carta" non va avanti', 'carta' in (await esito(pg) or '') and kv() == [])
+        await pg.check('.dialog-backup input[name="scritta"]')
+        await pg.fill('.dialog-backup textarea', 'dani')
+        await pg.click('#b-ok')
+        verifica('password troppo corta rifiutata', 'Troppo corta' in (await esito(pg) or ''))
+        await pg.fill('.dialog-backup textarea', password)
+        await pg.click('#b-ok'); await pg.wait_for_selector('.dialog-backup', state='detached', timeout=15000)
+        voci = kv()
+        verifica('attivato: il primo backup è subito sul servizio', len(voci) == 1, len(voci))
+        verifica('sul servizio non si leggono né cognomi né vie né password',
+                 voci and not any(p in voci[0]['latin1'] + _json.dumps(voci[0]['metadata']) for p in ['Lettieri', 'Codogno', 'Roma', password.split()[0]]))
+        await pg.wait_for_function("document.querySelector('#m-backup-stato')?.textContent.includes('Ultimo backup')")
+        verifica('Menu: "Ultimo backup: …"', True)
+
+        # automatico: non a ogni tocco, ma dopo 2 ore sì
+        primo = kv()[0]['latin1']
+        await pg.click('#nav button[data-vista="giro"]')
+        await detta(pg, 'Civico 14 Rossi non interessato'); await pg.wait_for_timeout(600)
+        verifica('entro 2 ore non rimanda', kv()[0]['latin1'] == primo)
+        await orologio(pg, 3)
+        await pg.reload(); await pg.wait_for_selector('#testo'); await pg.wait_for_timeout(900)
+        secondo = kv()[0]['latin1']
+        verifica('dopo 2 ore riparte da solo, senza toccare niente', secondo != primo)
+
+        # senza servizio: nessun avviso rosso sul giro; dopo 3 giorni una riga nella campanella
+        await ctx.route(servizio + '/**', lambda r: r.abort())
+        await orologio(pg, 80)
+        await detta(pg, 'Civico 16 Bianchi assente')
+        await pg.reload(); await pg.wait_for_selector('#testo'); await pg.wait_for_timeout(900)
+        n = await pg.evaluate("window.__folletto.stato.notifiche.filter((n) => n.tipo === 'backup').length")
+        verifica('fermo da più di 3 giorni: una sola riga nella campanella', n == 1, n)
+        verifica('nessun avviso rosso e nessun errore annotato', await pg.locator('#toast.errore').count() == 0 and await pg.evaluate("window.__folletto.stato.errori.length") == 0)
+        await ctx.unroute(servizio + '/**')
+        await menu(pg); await pg.click('#m-backup-ora'); await pg.wait_for_timeout(700)
+        n = await pg.evaluate("window.__folletto.stato.notifiche.filter((n) => n.tipo === 'backup').length")
+        verifica('"Fai il backup adesso" riesce e la riga sparisce', n == 0 and kv()[0]['latin1'] != secondo, n)
+        id_push = "new Promise((ok) => { const r = indexedDB.open('agente-folletto'); r.onsuccess = () => { const g = r.result.transaction('meta').objectStore('meta').get('pushDispositivo'); g.onsuccess = () => { r.result.close(); ok(g.result?.v ?? null); }; }; })"
+        await pg.evaluate("import('./js/db.js').then((d) => d.scriviMeta('pushDispositivo', 'telefono-vecchio'))")
+        await pg.click('#m-backup-ora'); await pg.wait_for_timeout(700)
+        await ctx.close()
+
+        # telefono perso: su quello nuovo c'è solo la password sul foglio
+        ctx, pg = await telefono()
+        await menu(pg)
+        await pg.click('#m-backup-attiva')
+        await pg.fill('.dialog-backup textarea', password); await pg.check('.dialog-backup input[name="scritta"]')
+        prima = kv()[0]['latin1']
+        await pg.click('#b-ok')
+        verifica('telefono nuovo: attivare con la password vecchia non copre il backup, manda a "Recupera"', 'Recupera' in (await esito(pg) or '') and kv()[0]['latin1'] == prima)
+        await pg.click('#b-annulla')
+        await pg.click('#m-backup-recupera')
+        await pg.fill('.dialog-backup textarea', 'parole completamente sbagliate'); await pg.click('#b-ok')
+        verifica('password sbagliata: lo dice', 'Nessun backup' in (await esito(pg) or ''))
+        await pg.fill('.dialog-backup textarea', password.upper().replace(' ', '  ')); await pg.click('#b-ok')
+        await pg.wait_for_selector('.dialog-backup input[name="slot"]', timeout=15000)
+        await pg.click('#b-ok'); await pg.wait_for_function("document.querySelector('#b-ok')?.textContent === 'Recupera'")
+        verifica('prima di recuperare dice quanti contatti ci sono', '3 contatti' in await pg.inner_text('#b-passo'))
+        await pg.click('#b-ok'); await pg.wait_for_selector('.dialog-backup', state='detached')
+        await pg.click('#nav button[data-vista="giro"]')
+        nomi = await pg.evaluate("window.__folletto.stato.contatti.map((c) => c.identificativo).sort()")
+        verifica('recuperati tutti i contatti', nomi == ['Bianchi', 'Lettieri', 'Rossi'], nomi)
+        verifica('torna anche la via in cui si trovava', 'Via Roma · Codogno' in await pg.inner_text('#pos'))
+        verifica('il codice delle notifiche del telefono vecchio non passa al nuovo', await pg.evaluate(id_push) != 'telefono-vecchio')
+        await pg.reload(); await pg.wait_for_selector('#testo'); await pg.wait_for_timeout(700)
+        verifica('i dati recuperati restano dopo aver riaperto l\'app', await pg.evaluate("window.__folletto.stato.contatti.length") == 3)
+        await menu(pg)
+        verifica('dopo il recupero il backup automatico è attivo anche qui', await pg.locator('#m-backup-ora').count() == 1)
+
+        # cambio password: quella vecchia non apre più niente
+        vecchio = kv()[0]['k']
+        await pg.click('#m-backup-attiva'); await pg.check('.dialog-backup input[name="scritta"]')
+        await pg.click('#b-ok'); await pg.wait_for_selector('.dialog-backup', state='detached', timeout=15000)
+        chiavi = [v['k'] for v in kv()]
+        verifica('password cambiata: resta solo il backup nuovo', len(chiavi) == 1 and chiavi[0] != vecchio, chiavi)
+        await ctx.close()
+    finally:
+        srv.terminate()
 
 
 async def prove_notifiche(b, url, pg_senza, errori):
