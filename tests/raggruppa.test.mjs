@@ -80,7 +80,7 @@ test('appuntamenti del giorno (Dani 04/12): quelli fissati per quel giorno, dett
 });
 
 // ---------------------------------------------------------------- filtri per tipo (Dani 04/12)
-import { filtraGruppi, FILTRI } from '../js/raggruppa.js';
+import { filtraGruppi, toccaFiltro, FILTRI } from '../js/raggruppa.js';
 
 const cF = (id, via, esito, extra = {}) => ({ id, comune: 'Stradella', via, esito, civico: id, creato: `2026-12-21T10:0${id}`, giorno: '2026-12-21', ...extra });
 
@@ -112,4 +112,21 @@ test('filtri: "Assenti" mostra anche il condominio con campanelli senza esito de
   const gruppi = raggruppaPerVia([cF('1', 'Via Po', 'non_interessato', { condominioId: 'k' })], [condo]);
   assert.equal(filtraGruppi(gruppi, 'assente', () => 9).length, 1, '9 campanelli senza esito = assenti');
   assert.equal(filtraGruppi(gruppi, 'assente', () => 0).length, 0);
+});
+
+test('filtri: Assenti + Ripassi insieme, nell\'ordine della via (Dani 22/12)', () => {
+  const gruppi = raggruppaPerVia([cF('1', 'Via Po', 'assente'), cF('2', 'Via Po', 'non_interessato'), cF('3', 'Via Po', 'ripassare'), cF('4', 'Via Roma', 'appuntamento')]);
+  const f = filtraGruppi(gruppi, ['assente', 'ripassare']);
+  assert.deepEqual(f.map((g) => g.via), ['Via Po']);
+  assert.deepEqual(f[0].righe.map((r) => r.contatto.id), ['3', '1']);
+  assert.equal(filtraGruppi(gruppi, []), gruppi);
+});
+
+test('filtri: ogni tocco aggiunge o toglie; "Tutti", nessuno o tutti e quattro = lista intera', () => {
+  assert.deepEqual(toccaFiltro([], 'ripassare'), ['ripassare']);
+  assert.deepEqual(toccaFiltro(['ripassare'], 'assente'), ['assente', 'ripassare']);
+  assert.deepEqual(toccaFiltro(['assente', 'ripassare'], 'assente'), ['ripassare']);
+  assert.deepEqual(toccaFiltro(['ripassare'], 'ripassare'), []);
+  assert.deepEqual(toccaFiltro(['assente', 'ripassare'], 'tutti'), []);
+  assert.deepEqual(toccaFiltro(['assente', 'non_interessato', 'ripassare'], 'appuntamento'), []);
 });

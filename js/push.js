@@ -38,14 +38,20 @@ export async function statoNotifiche() {
   return (await reg.pushManager.getSubscription()) ? 'attivo' : 'spento';
 }
 
+// Dove si è fermata l'attivazione: 'telefono' (Chrome/Google rifiutano l'iscrizione) o 'servizio' (Cloudflare).
+// Nel messaggio resta il nome dell'errore vero, che serve a Simona per capire la causa.
+const conFase = (fase, e) => Object.assign(new Error(`${fase} · ${e?.name ?? 'Error'}: ${e?.message ?? e}`), { fase });
+const inFase = (fase, fai) => fai().catch((e) => { throw conFase(fase, e); });
+
 async function iscrivi(reg) {
-  const { corpo } = await chiama('/chiave', null, 'GET');
-  if (!corpo.chiave) throw new Error('Servizio notifiche non raggiungibile');
-  let ab = await reg.pushManager.getSubscription();
-  if (!ab) ab = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chiaveDaB64u(corpo.chiave) });
-  const r = await chiama('/iscrivi', { dispositivo: await dispositivo(), abbonamento: ab.toJSON() });
+  const { stato, corpo } = await inFase('servizio', () => chiama('/chiave', null, 'GET'));
+  if (!corpo.chiave) throw conFase('servizio', new Error(`nessuna chiave (${stato})`));
+  const ab = await inFase('telefono', async () => (await reg.pushManager.getSubscription())
+    ?? reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chiaveDaB64u(corpo.chiave) }));
+  const id = await dispositivo();
+  const r = await inFase('servizio', () => chiama('/iscrivi', { dispositivo: id, abbonamento: ab.toJSON() }));
   // (l'elenco dei promemoria parte subito dopo, con l'iscrizione dentro)
-  if (r.stato !== 200) throw new Error(r.corpo.errore || `Iscrizione rifiutata (${r.stato})`);
+  if (r.stato !== 200) throw conFase('servizio', new Error(r.corpo.errore || `iscrizione rifiutata (${r.stato})`));
   await db.scriviMeta('pushAttivo', true);
   await db.scriviMeta('promemoriaInviati', null); // al prossimo giro l'elenco si manda di sicuro
 }

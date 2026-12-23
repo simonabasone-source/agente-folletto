@@ -5,7 +5,7 @@ import * as db from './db.js';
 import { statistiche, riepilogoCondominio, testoRiepilogoCondominio, riepilogoVia } from './stats.js';
 import { vociAgenda, daFissare, sovrapposizioni, raggruppaPerGiorno, appuntamentiDelGiorno } from './agenda.js';
 import { istantanea, differenze, parti, nuovaSegnalazione } from './segnalazioni.js';
-import { raggruppaPerVia, chiaveVia, giorniRecenti, filtraGruppi } from './raggruppa.js';
+import { raggruppaPerVia, chiaveVia, giorniRecenti, filtraGruppi, toccaFiltro } from './raggruppa.js';
 import { novitaDaMostrare, nonLette } from './notifiche.js';
 import { candidati, applica, correggiCivico, civicoDalNome, soloCivico } from './aggiorna.js';
 import { promemoriaDaProgrammare, ANTICIPO_MINUTI, ORA_FRASI } from './promemoria.js';
@@ -13,9 +13,9 @@ import * as push from './push.js';
 import * as backup from './backup.js';
 import { daAggiornare, rifissato, analizzaEsito, dataRichiamo, RISULTATI, RICHIAMO_BASE_MESI, CON_RICHIAMO, mesiDopo } from './esito.js';
 import { grigliaMese, spostaMese, eventiDelGiorno, segniDelMese, NOMI_MESI, INIZIALI } from './calendario.js';
-import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO } from './errori.js';
+import { nuovoErrore, aggiungi, daMandare, messaggioErrori, AVVISO_NON_SALVATO, AVVISO_SALVATO_MA, AVVISO_GENERICO, AVVISO_NOTIFICHE_TELEFONO, AVVISO_NOTIFICHE_SERVIZIO } from './errori.js';
 
-const VERSIONE_APP = '1.16.0 (Step 2)';
+const VERSIONE_APP = '1.17.0 (Step 2)';
 const NUMERO_VERSIONE = VERSIONE_APP.split(' ')[0];
 
 const stato = {
@@ -30,7 +30,8 @@ const stato = {
   calGiorno: null, // giorno scelto nel calendario (null = oggi)
   tendine: {}, // chiave via -> aperta/chiusa scelta da Dani
   giornoVisto: null, // null = oggi; altrimenti un giorno precedente scelto con i tasti sopra la lista
-  filtro: 'tutti', // filtri per tipo sopra la lista (Dani 04/12): tutti | assente | non_interessato | appuntamento | ripassare
+  filtro: [], // filtri per tipo sopra la lista (Dani 04/12), anche più insieme (Dani 22/12): assente, non_interessato, appuntamento, ripassare. Vuoto = tutti
+  tendineFiltro: {}, // con un filtro le vie partono aperte: qui quelle che Dani chiude, finché non cambia filtro o giorno
   notifiche: [], // campanella: {id, tipo, titolo, righe, quando, letta}
   protetto: false,
   errori: [], // errori dell'app da mandare a Simona (Simona 01/12)
@@ -414,13 +415,15 @@ function collegaGiro() {
     const b = e.target.closest('button[data-giorno]');
     if (!b) return;
     stato.giornoVisto = b.dataset.giorno === oggi() ? null : b.dataset.giorno;
+    stato.tendineFiltro = {};
     aggiornaGiro();
   });
   $('#filtri').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-filtro]');
     if (!b) return;
-    // toccare di nuovo il filtro scelto torna a "Tutti"
-    stato.filtro = b.dataset.filtro === stato.filtro ? 'tutti' : b.dataset.filtro;
+    // ogni tocco aggiunge o toglie un tipo; tolto l'ultimo si torna a "Tutti"
+    stato.filtro = toccaFiltro(stato.filtro, b.dataset.filtro);
+    stato.tendineFiltro = {};
     aggiornaGiro();
   });
 }
@@ -466,13 +469,14 @@ function aggiornaGiro() {
     ? giorni.map((g) => `<button type="button" data-giorno="${g}" class="${g === giorno ? 'scelto' : ''}">${esc(etichettaGiorno(g))}</button>`).join('')
     : '';
   const titoloGiorno = passato ? `${etichettaGiorno(giorno) === 'Ieri' ? 'Ieri · ' : ''}${dataEstesa(giorno)}` : 'Oggi';
-  const filtro = stato.filtro ?? 'tutti';
-  $('#titolo-lista').textContent = filtro === 'tutti' ? titoloGiorno : `${titoloGiorno} · solo ${NOME_FILTRO[filtro].toLowerCase()}`;
+  const { filtro } = stato;
+  const nomiFiltro = filtro.map((f) => NOME_FILTRO[f].toLowerCase()).join(' + ');
+  $('#titolo-lista').textContent = filtro.length ? `${titoloGiorno} · solo ${nomiFiltro}` : titoloGiorno;
   const s = statistiche(stato.posizioni, stato.contatti, giorno);
   // numeri dei filtri = stessi numeri dei contatori in alto (gli assenti contano anche i campanelli dei condomini senza esito)
   const numeroFiltro = { tutti: s.campanelli, assente: s.assenti, non_interessato: s.nonInteressati, appuntamento: s.appuntamenti, ripassare: s.ripassi };
   $('#filtri').innerHTML = s.campanelli
-    ? Object.keys(NOME_FILTRO).map((f) => `<button type="button" data-filtro="${f}" class="${f === filtro ? 'scelto' : ''}">${TASTO_FILTRO[f]} <b>${numeroFiltro[f]}</b></button>`).join('')
+    ? Object.keys(NOME_FILTRO).map((f) => `<button type="button" data-filtro="${f}" class="${(filtro.length ? filtro.includes(f) : f === 'tutti') ? 'scelto' : ''}">${TASTO_FILTRO[f]} <b>${numeroFiltro[f]}</b></button>`).join('')
     : '';
   $('#contatori').innerHTML = `
     <button><b>${s.campanelli}</b><span>Campanelli</span></button>
@@ -488,7 +492,7 @@ function aggiornaGiro() {
   const gruppi = filtraGruppi(tuttiGruppi, filtro, senzaEsito);
   const qui = chiaveVia(stato.ctx.comune, stato.ctx.via);
   // giorno passato: in cima gli appuntamenti e i ripassi fissati per quel giorno (Dani 04/12)
-  const delGiorno = passato && filtro === 'tutti' ? appuntamentiDelGiorno(stato.contatti, giorno) : [];
+  const delGiorno = passato && !filtro.length ? appuntamentiDelGiorno(stato.contatti, giorno) : [];
   const sezioneApp = delGiorno.length
     ? `<div class="giorno-titolo sezione-giorno" id="app-del-giorno">Appuntamenti e ripassi di questo giorno (${delGiorno.length})</div>
        <ul class="lista">${delGiorno.map((c) => rigaContatto(c, c.ora ?? '—')).join('')}</ul>
@@ -497,7 +501,7 @@ function aggiornaGiro() {
   $('#lista-oggi').innerHTML = sezioneApp + (gruppi.length
     ? gruppi.map((g) => {
       // con un filtro scelto le vie si aprono tutte: Dani vuole vedere subito le righe di quel tipo
-      const aperta = filtro !== 'tutti' || (stato.tendine[g.chiave] ?? (g.chiave === qui));
+      const aperta = filtro.length ? stato.tendineFiltro[g.chiave] ?? true : (stato.tendine[g.chiave] ?? (g.chiave === qui));
       const n = g.conteggi;
       const rv = riepilogoVia(g.contatti, g.condomini);
       const nc = g.condomini.length;
@@ -513,7 +517,7 @@ function aggiornaGiro() {
     : rigaContatto(r.contatto, r.contatto.civico ?? '–', { senzaIndirizzo: true }))).join('')}</ul>
       </details>`;
     }).join('')
-    : `<p class="vuoto">${filtro !== 'tutti' && tuttiGruppi.length ? `Nessun citofono «${NOME_FILTRO[filtro].toLowerCase()}» in questo giorno.` : passato ? 'Nessun citofono in questo giorno.' : 'Ancora nessun citofono oggi.'}</p>`);
+    : `<p class="vuoto">${filtro.length && tuttiGruppi.length ? `Nessun citofono «${nomiFiltro}» in questo giorno.` : passato ? 'Nessun citofono in questo giorno.' : 'Ancora nessun citofono oggi.'}</p>`);
 }
 
 function rigaCondominio(p) {
@@ -547,7 +551,7 @@ function collegaListe() {
   $('#app').addEventListener('click', (e) => {
     // ricorda quali tendine Dani ha aperto o chiuso con un tocco
     const sum = e.target.closest('details.via > summary');
-    if (sum) { const d = sum.parentElement; stato.tendine[d.dataset.chiave] = !d.open; return; }
+    if (sum) { const d = sum.parentElement; (stato.filtro.length ? stato.tendineFiltro : stato.tendine)[d.dataset.chiave] = !d.open; return; }
     const cm = e.target.closest('button[data-cal-mese]');
     if (cm) { stato.calMese = spostaMese(stato.calMese ?? oggi().slice(0, 7), Number(cm.dataset.calMese)); render(); return; }
     const cg = e.target.closest('button[data-cal-giorno]');
@@ -556,7 +560,7 @@ function collegaListe() {
     if (cc) {
       const g = cc.dataset.calCitofoni;
       stato.giornoVisto = g === oggi() ? null : g;
-      stato.filtro = 'tutti';
+      stato.filtro = [];
       vai('giro');
       return;
     }
@@ -652,8 +656,11 @@ async function salvaDettatura() {
   await db.scriviMeta('ctx', stato.ctx);
 
   ta.value = '';
+  // Se ha solo aggiornato contatti già in lista oggi, il filtro resta: sta ripassando e non deve rimetterlo ogni volta (Dani 22/12).
+  // Con una riga nuova si torna a vedere tutto, così la riga appena dettata si vede sempre.
+  const soloAggiornamenti = salvati.length > 0 && salvati.every((s) => s.vecchio);
+  if (stato.giornoVisto || !soloAggiornamenti) { stato.filtro = []; stato.tendineFiltro = {}; }
   stato.giornoVisto = null; // quello che detta va sempre in oggi: si torna a oggi per vederlo
-  stato.filtro = 'tutti'; // e si torna a vedere tutto, così la riga appena dettata si vede sempre
   aggiornaGiro();
 
   if (stato.coda.length) {
@@ -1220,8 +1227,13 @@ async function disegnaNotificheMenu() {
       const r = await push.attiva();
       if (r === 'attivo') { toast('Notifiche attive.'); aggiornaPromemoria(true); }
       else toast('Senza il permesso le notifiche non possono arrivare.');
-    } catch {
-      toast('Non riesco ad attivarle adesso: controlla di avere rete e riprova.');
+    } catch (err) {
+      // prima diceva sempre "controlla di avere rete", anche con la rete buona (Dani 22/12): ora dice cosa si è fermato e lo annota
+      if (navigator.onLine === false) toast('Non c\'è rete in questo momento: riprova appena torna.');
+      else {
+        await registraErrore('Attiva le notifiche', err, '', { avviso: err?.fase === 'telefono' ? AVVISO_NOTIFICHE_TELEFONO : AVVISO_NOTIFICHE_SERVIZIO });
+        if (stato.vista === 'menu') { render(); return; } // compare "Errori dell'app da mandare a Simona"
+      }
     }
     disegnaNotificheMenu();
   });

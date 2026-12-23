@@ -80,17 +80,26 @@ export function giorniRecenti(contatti, posizioni, oggi, quanti = 8) {
 // Filtri per tipo sopra la lista del Giro (richiesta di Dani 04/12: "filtri per assenti, non interessati,
 // appuntamenti, ripassi"). Funzione pura: tiene solo le righe del tipo scelto; le vie senza righe spariscono.
 // Un condominio resta se ha cognomi di quel tipo, o (per "assente") campanelli senza esito dettato.
+// Tocco su un tasto: lo aggiunge o lo toglie. "Tutti", nessun tasto o tutti i tipi insieme = lista intera (elenco vuoto).
+export function toccaFiltro(scelti, tasto) {
+  if (tasto === 'tutti') return [];
+  const nuovi = scelti.includes(tasto) ? scelti.filter((f) => f !== tasto) : [...scelti, tasto];
+  const tipi = FILTRI.filter((f) => f !== 'tutti');
+  return nuovi.length === tipi.length ? [] : tipi.filter((f) => nuovi.includes(f));
+}
 export const FILTRI = ['tutti', 'assente', 'non_interessato', 'appuntamento', 'ripassare'];
 
+// `filtro` può essere un tipo solo o un elenco: Assenti + Ripassi insieme (Dani 22/12). Elenco vuoto = tutti.
 export function filtraGruppi(gruppi, filtro, assentiCondominio = () => 0) {
-  if (!filtro || filtro === 'tutti') return gruppi;
-  const giusto = (c) => c.esito === filtro;
+  const scelti = [filtro ?? []].flat();
+  if (!scelti.length || scelti.includes('tutti')) return gruppi;
+  const giusto = (c) => scelti.includes(c.esito);
   return gruppi.map((g) => ({
     ...g,
     righe: g.righe.flatMap((r) => {
       if (r.tipo === 'contatto') return giusto(r.contatto) ? [r] : [];
       const dentro = r.contatti.filter(giusto);
-      if (dentro.length || (filtro === 'assente' && assentiCondominio(r.posizione) > 0)) return [{ ...r, contatti: dentro }];
+      if (dentro.length || (scelti.includes('assente') && assentiCondominio(r.posizione) > 0)) return [{ ...r, contatti: dentro }];
       return [];
     }),
   })).filter((g) => g.righe.length);
